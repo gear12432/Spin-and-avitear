@@ -1,0 +1,228 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net — deny all by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isOwner(uid) { return isSignedIn() && request.auth.uid == uid; }
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 120)) &&
+             (!('mobile' in data) || data.mobile == null || (data.mobile is string && data.mobile.size() <= 20)) &&
+             data.currentBalance is int && data.currentBalance >= 0 &&
+             data.winBalance is int && data.winBalance >= 0 &&
+             data.vipLevel is int && data.vipLevel >= 1 && data.vipLevel <= 20 &&
+             data.role in ['USER', 'ADMIN'] &&
+             data.active is bool &&
+             data.blocked is bool &&
+             (!('createdAt' in data) || (data.createdAt is timestamp && data.createdAt <= request.time)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidGame(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 60 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.visible is bool &&
+             data.minBet is int && data.minBet >= 1 &&
+             data.maxBet is int && data.maxBet >= data.minBet &&
+             data.maxMultiplier is string && data.maxMultiplier.size() >= 1 && data.maxMultiplier.size() <= 20 &&
+             (!('notice' in data) || data.notice == null || (data.notice is string && data.notice.size() <= 240)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidWalletRequest(data) {
+      return data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+             data.type in ['ADD_MONEY', 'WITHDRAWAL'] &&
+             data.amount is int && data.amount > 0 && data.amount <= 10000000 &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             (!('note' in data) || data.note == null || (data.note is string && data.note.size() <= 240)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidSlider(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 280 &&
+             data.active is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidChat(data) {
+      return data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+             (!('reply' in data) || data.reply == null || (data.reply is string && data.reply.size() <= 500)) &&
+             data.status in ['OPEN', 'RESOLVED'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidPromo(data) {
+      return data.code is string && data.code.size() >= 2 && data.code.size() <= 32 &&
+             data.bonusAmount is int && data.bonusAmount > 0 && data.bonusAmount <= 1000000 &&
+             data.usageLimit is int && data.usageLimit >= 1 &&
+             data.usedCount is int && data.usedCount >= 0 &&
+             data.active is bool;
+    }
+
+    function isValidVipTier(data) {
+      return data.level is int && data.level >= 1 && data.level <= 20 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 60 &&
+             data.minPoints is int && data.minPoints >= 0 &&
+             data.dailyBonus is int && data.dailyBonus >= 0;
+    }
+
+    function isValidAppConfig(data) {
+      return data.maintenanceMode is bool &&
+             data.signupBonus is int && data.signupBonus >= 0 &&
+             data.minDeposit is int && data.minDeposit >= 1 &&
+             data.minWithdrawal is int && data.minWithdrawal >= 1 &&
+             (!('supportPhone' in data) || (data.supportPhone is string && data.supportPhone.size() <= 40)) &&
+             (!('supportEmail' in data) || (data.supportEmail is string && data.supportEmail.size() <= 120)) &&
+             (!('supportTelegram' in data) || (data.supportTelegram is string && data.supportTelegram.size() <= 80)) &&
+             data.latestVersionCode is int && data.latestVersionCode >= 1 &&
+             data.latestVersionName is string && data.latestVersionName.size() <= 30 &&
+             data.forceUpdate is bool &&
+             (!('updateUrl' in data) || (data.updateUrl is string && data.updateUrl.size() <= 300)) &&
+             (!('updateNotes' in data) || (data.updateNotes is string && data.updateNotes.size() <= 600)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    // Trusted Admin Allowlist (seed manually in Firebase Console: /admins/{uid})
+    match /admins/{adminUid} {
+      allow get: if isOwner(adminUid) && isValidId(adminUid);
+      allow list, create, update, delete: if false;
+    }
+
+    // Private User Profiles & Wallets (owner or admin only — zero cross-user PII access)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().role == 'USER' &&
+                       incoming().blocked == false &&
+                       incoming().keys().hasAll(['userId', 'name', 'currentBalance', 'winBalance', 'vipLevel', 'role', 'active', 'blocked', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'email', 'mobile', 'currentBalance', 'winBalance', 'vipLevel', 'role', 'active', 'blocked', 'createdAt', 'updatedAt']);
+
+      allow update: if isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (
+                           isOwner(userId) &&
+                           incoming().role == existing().role &&
+                           incoming().blocked == existing().blocked &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'mobile', 'currentBalance', 'winBalance', 'active', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Game Catalog & Show/Hide Switches (signed-in users read live, only admins write)
+    match /games/{gameId} {
+      allow get: if isSignedIn() && isValidId(gameId);
+      allow list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(gameId) && isValidGame(incoming());
+      allow delete: if isAdmin() && isValidId(gameId);
+    }
+
+    // Add Money & Withdrawal Requests (owner reads/creates own, admin reviews all)
+    match /requests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(requestId) &&
+                       isSignedIn() &&
+                       isValidWalletRequest(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().keys().hasAll(['userId', 'userName', 'type', 'amount', 'status', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'userName', 'type', 'amount', 'status', 'note', 'createdAt', 'updatedAt']);
+
+      allow update: if isAdmin() &&
+                       isValidId(requestId) &&
+                       isValidWalletRequest(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // Lobby Marquee Sliders
+    match /sliders/{sliderId} {
+      allow get: if isSignedIn() && isValidId(sliderId);
+      allow list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(sliderId) && isValidSlider(incoming());
+      allow delete: if isAdmin() && isValidId(sliderId);
+    }
+
+    // Support Chat Requests
+    match /chats/{chatId} {
+      allow get: if isValidId(chatId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(chatId) &&
+                       isSignedIn() &&
+                       isValidChat(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'OPEN';
+
+      allow update: if isAdmin() &&
+                       isValidId(chatId) &&
+                       isValidChat(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['reply', 'status', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(chatId);
+    }
+
+    // Promo Codes
+    match /promos/{promoId} {
+      allow get: if isSignedIn() && isValidId(promoId);
+      allow list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(promoId) && isValidPromo(incoming());
+      allow delete: if isAdmin() && isValidId(promoId);
+    }
+
+    // VIP Tiers
+    match /vip_tiers/{tierId} {
+      allow get: if isSignedIn() && isValidId(tierId);
+      allow list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(tierId) && isValidVipTier(incoming());
+      allow delete: if isAdmin() && isValidId(tierId);
+    }
+
+    // Global App Settings & Update Config
+    match /app_config/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(configId) && isValidAppConfig(incoming());
+      allow delete: if false;
+    }
+  }
+}

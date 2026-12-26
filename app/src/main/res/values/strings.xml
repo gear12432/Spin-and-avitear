@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">Spin 567</string>
+    <string name="current_balance_label">Current Balance</string>
+    <string name="win_balance_label">Win Balance</string>
+    <string name="add_money">Add Money</string>
+    <string name="move_to_current">Transfer</string>
+    <string name="bet_amount_label">Bet Amount</string>
+    <string name="spin_now">SPIN NOW</string>
+    <string name="spinning">SPINNING…</string>
+    <string name="spin_history">Spin History</string>
+    <string name="clear_history">Clear</string>
+    <string name="virtual_coins_note">Virtual play currency for entertainment</string>
+    <string name="wheel_content_description">Spin and Win multiplier wheel with values from 1 to 9</string>
+    <string name="history_content_description">Open spin and wallet history</string>
+    <string name="haptics_toggle_description">Toggle vibration feedback</string>
+    <string name="reset_wallet_description">Reset virtual wallets</string>
+    <string name="firestore_database_id">(default)</string>
+</resources>

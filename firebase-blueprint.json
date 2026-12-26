@@ -1,0 +1,140 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Authenticated Spin 567 player profile and virtual wallet snapshot.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "name": { "type": "string", "description": "Display name." },
+        "email": { "type": "string", "description": "User email address." },
+        "mobile": { "type": "string", "description": "Optional 10-digit mobile number." },
+        "currentBalance": { "type": "integer", "description": "Current virtual wallet balance." },
+        "winBalance": { "type": "integer", "description": "Winning virtual wallet balance." },
+        "vipLevel": { "type": "integer", "description": "Player VIP tier." },
+        "role": { "type": "string", "enum": ["USER", "ADMIN"], "description": "Account role." },
+        "active": { "type": "boolean", "description": "Account active status." },
+        "blocked": { "type": "boolean", "description": "Whether account is blocked by admin." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "name", "currentBalance", "winBalance", "vipLevel", "role", "active", "blocked", "createdAt"]
+    },
+    "GameConfig": {
+      "title": "Game Configuration",
+      "description": "Real-time game visibility switch and betting rules managed by Admin.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "visible": { "type": "boolean", "description": "Show/Hide switch synced to User Lobby." },
+        "minBet": { "type": "integer" },
+        "maxBet": { "type": "integer" },
+        "maxMultiplier": { "type": "string" },
+        "notice": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "visible", "minBet", "maxBet", "maxMultiplier"]
+    },
+    "WalletRequest": {
+      "title": "Wallet Request",
+      "description": "User Add Money or Withdrawal request reviewed by Admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "type": { "type": "string", "enum": ["ADD_MONEY", "WITHDRAWAL"] },
+        "amount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "type", "amount", "status", "createdAt"]
+    },
+    "LobbySlider": {
+      "title": "Lobby Slider",
+      "description": "Scrolling marquee / promotional banner managed by Admin.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "active", "createdAt"]
+    },
+    "SupportChat": {
+      "title": "Support Chat Request",
+      "description": "User support message and Admin reply.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "message": { "type": "string" },
+        "reply": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "RESOLVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "message", "status", "createdAt"]
+    },
+    "PromoCode": {
+      "title": "Promo Code",
+      "description": "Promotional bonus code managed by Admin.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "bonusAmount": { "type": "integer" },
+        "usageLimit": { "type": "integer" },
+        "usedCount": { "type": "integer" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["code", "bonusAmount", "usageLimit", "usedCount", "active"]
+    },
+    "VipTier": {
+      "title": "VIP Tier",
+      "description": "VIP tier threshold and daily bonus config.",
+      "type": "object",
+      "properties": {
+        "level": { "type": "integer" },
+        "title": { "type": "string" },
+        "minPoints": { "type": "integer" },
+        "dailyBonus": { "type": "integer" }
+      },
+      "required": ["level", "title", "minPoints", "dailyBonus"]
+    },
+    "AppConfig": {
+      "title": "App Config",
+      "description": "Global maintenance, limits, support contact, and update metadata.",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": { "type": "boolean" },
+        "signupBonus": { "type": "integer" },
+        "minDeposit": { "type": "integer" },
+        "minWithdrawal": { "type": "integer" },
+        "supportPhone": { "type": "string" },
+        "supportEmail": { "type": "string" },
+        "supportTelegram": { "type": "string" },
+        "latestVersionCode": { "type": "integer" },
+        "latestVersionName": { "type": "string" },
+        "forceUpdate": { "type": "boolean" },
+        "updateUrl": { "type": "string" },
+        "updateNotes": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["maintenanceMode", "signupBonus", "minDeposit", "minWithdrawal", "latestVersionCode", "latestVersionName", "forceUpdate"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": { "schema": "UserProfile", "description": "Trusted admin allowlist document IDs." },
+    "/users/{userId}": { "schema": "UserProfile", "description": "Private user profile and wallet state." },
+    "/games/{gameId}": { "schema": "GameConfig", "description": "Live game catalog with admin show/hide switch." },
+    "/requests/{requestId}": { "schema": "WalletRequest", "description": "Add money and withdrawal requests." },
+    "/sliders/{sliderId}": { "schema": "LobbySlider", "description": "Lobby marquee banners and updates." },
+    "/chats/{chatId}": { "schema": "SupportChat", "description": "User support chat messages." },
+    "/promos/{promoId}": { "schema": "PromoCode", "description": "Promotional bonus codes." },
+    "/vip_tiers/{tierId}": { "schema": "VipTier", "description": "VIP tier definitions." },
+    "/app_config/{configId}": { "schema": "AppConfig", "description": "Singleton app settings and update config." }
+  }
+}

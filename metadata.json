@@ -1,0 +1,6 @@
+{
+  "name": "Spin 567",
+  "description": "Premium 3D casino-style game lobby with Spin Game, Lottery, Teen Patti, 777 Game, Lotus Game, Aviator, 3-second splash screen, and local Sign Up/Login dialogs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

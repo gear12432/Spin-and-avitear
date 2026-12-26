@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "587843101080",
+    "project_id": "spin-e81bc",
+    "storage_bucket": "spin-e81bc.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:587843101080:android:ff744886bbea2001444bed",
+        "android_client_info": {
+          "package_name": "com.spinindiaspin.gkgame"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "587843101080-duhvgesjj2o51ksukvnv488016qf87st.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDBGBT3VRwmB_IvaRucnO6zWfw63jme1ko"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "587843101080-duhvgesjj2o51ksukvnv488016qf87st.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
