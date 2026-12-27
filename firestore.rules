@@ -42,6 +42,7 @@ service cloud.firestore {
              data.maxBet is int && data.maxBet >= data.minBet &&
              data.maxMultiplier is string && data.maxMultiplier.size() >= 1 && data.maxMultiplier.size() <= 20 &&
              (!('notice' in data) || data.notice == null || (data.notice is string && data.notice.size() <= 240)) &&
+             (!('imageUrl' in data) || data.imageUrl == null || (data.imageUrl is string && data.imageUrl.size() <= 350000)) &&
              (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
     }
 
@@ -60,6 +61,18 @@ service cloud.firestore {
       return data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
              data.message is string && data.message.size() >= 1 && data.message.size() <= 280 &&
              data.active is bool &&
+             (!('imageUrl' in data) || data.imageUrl == null || (data.imageUrl is string && data.imageUrl.size() <= 350000)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidGameHistory(data) {
+      return data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+             data.gameName is string && data.gameName.size() >= 1 && data.gameName.size() <= 60 &&
+             data.betAmount is int && data.betAmount >= 0 &&
+             data.multiplier is string && data.multiplier.size() >= 1 && data.multiplier.size() <= 20 &&
+             data.resultAmount is int && data.resultAmount >= 0 &&
+             data.status in ['WIN', 'LOSS', 'CASHOUT'] &&
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
@@ -141,10 +154,10 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(userId);
     }
 
-    // Game Catalog & Show/Hide Switches (signed-in users read live, only admins write)
+    // Game Catalog & Show/Hide Switches (public read-only live catalog, admin-only writes)
     match /games/{gameId} {
-      allow get: if isSignedIn() && isValidId(gameId);
-      allow list: if isSignedIn();
+      allow get: if isValidId(gameId);
+      allow list: if true;
       allow create, update: if isAdmin() && isValidId(gameId) && isValidGame(incoming());
       allow delete: if isAdmin() && isValidId(gameId);
     }
@@ -172,10 +185,10 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(requestId);
     }
 
-    // Lobby Marquee Sliders
+    // Lobby Marquee Sliders (public read-only live notices, admin-only writes)
     match /sliders/{sliderId} {
-      allow get: if isSignedIn() && isValidId(sliderId);
-      allow list: if isSignedIn();
+      allow get: if isValidId(sliderId);
+      allow list: if true;
       allow create, update: if isAdmin() && isValidId(sliderId) && isValidSlider(incoming());
       allow delete: if isAdmin() && isValidId(sliderId);
     }
@@ -188,8 +201,10 @@ service cloud.firestore {
       allow create: if isValidId(chatId) &&
                        isSignedIn() &&
                        isValidChat(incoming()) &&
-                       incoming().userId == request.auth.uid &&
-                       incoming().status == 'OPEN';
+                       (
+                         (incoming().userId == request.auth.uid && incoming().status == 'OPEN') ||
+                         (isAdmin() && incoming().status in ['OPEN', 'RESOLVED'])
+                       );
 
       allow update: if isAdmin() &&
                        isValidId(chatId) &&
@@ -217,12 +232,75 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(tierId);
     }
 
+    // Per-User Game History (owner reads/creates own, admin reads all)
+    match /game_history/{historyId} {
+      allow get: if isValidId(historyId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(historyId) &&
+                       isSignedIn() &&
+                       isValidGameHistory(incoming()) &&
+                       incoming().userId == request.auth.uid;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(historyId);
+    }
+
     // Global App Settings & Update Config
     match /app_config/{configId} {
       allow get: if isSignedIn() && isValidId(configId);
       allow list: if isSignedIn();
       allow create, update: if isAdmin() && isValidId(configId) && isValidAppConfig(incoming());
       allow delete: if false;
+    }
+
+    function isValidAviatorControl(data) {
+      return data.autoSmallEnabled is bool &&
+             data.sequenceCsv is string && data.sequenceCsv.size() <= 350000 &&
+             data.sequenceCount is int && data.sequenceCount >= 0 && data.sequenceCount <= 20000 &&
+             data.manualCrashOverride is number && data.manualCrashOverride >= 0 && data.manualCrashOverride <= 10000 &&
+             data.manualCrashToken is int && data.manualCrashToken >= 0 &&
+             (!('fileName' in data) || data.fileName == null || (data.fileName is string && data.fileName.size() <= 160)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidAviatorLive(data) {
+      return data.status in ['WAITING', 'FLYING', 'CRASHED'] &&
+             data.multiplier is number && data.multiplier >= 1 && data.multiplier <= 10000 &&
+             data.roundNumber is int && data.roundNumber >= 0 &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidAviatorBet(data) {
+      return data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+             data.betAmount is int && data.betAmount >= 0 && data.betAmount <= 100000000 &&
+             data.roundNumber is int && data.roundNumber >= 0 &&
+             data.status in ['QUEUED', 'ACTIVE', 'IDLE'] &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    // Admin Aviator Real-Time Controls (Auto Small sequence + manual crash override)
+    match /aviator_control/{docId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(docId) && isValidAviatorControl(incoming());
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    // Real-time Aviator Running Lights & Multiplier Sync (WAITING/FLYING/CRASHED)
+    match /aviator_live/{docId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(docId) && isValidAviatorLive(incoming());
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    // Per-User Active Aviator Bets (owner writes own; admin sums total live customer bet)
+    match /aviator_bets/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(userId) &&
+                               isOwner(userId) &&
+                               isValidAviatorBet(incoming()) &&
+                               incoming().userId == request.auth.uid;
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
     }
   }
 }

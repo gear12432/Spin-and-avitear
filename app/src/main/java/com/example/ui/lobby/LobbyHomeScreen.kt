@@ -41,6 +41,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.text.style.TextAlign
+import com.example.firebase.FsLobbySlider
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldDeep
 import com.example.ui.theme.GoldPrimary
@@ -59,10 +68,10 @@ fun LobbyHomeScreen(
     onGameCardClick: (LobbyGame) -> Unit,
     onFavoriteToggle: (String) -> Unit,
     onDownloadClick: (String) -> Unit,
-    marqueeText: String = "Latest Update: Welcome to Spin 567  •  New artwork live for Spin Game, Lottery, Teen Patti, 777 Game, Lotus Game & Aviator  •  Play with virtual demo coins for fun!",
-    isCloudSynced: Boolean = false,
-    cloudSyncLabel: String = "Tap to sign in with Google & save data to Cloud Firestore",
-    onCloudSyncClick: () -> Unit = {},
+    onRetryGames: () -> Unit = {},
+    sliders: List<FsLobbySlider> = emptyList(),
+    onSliderClick: (FsLobbySlider) -> Unit = {},
+    marqueeText: String = "Welcome to Spin 567  •  Live updates from Admin",
     modifier: Modifier = Modifier,
 ) {
     val scrollState = rememberScrollState()
@@ -93,9 +102,11 @@ fun LobbyHomeScreen(
                 onSettingsClick = onSettingsClick,
             )
 
-            // 2. Aviator Title Tab & Main Promotional Card
-            AviatorMainGameBanner(
-                onBannerClick = onAviatorBannerClick,
+            // 2. Live Auto-Sliding Banner Carousel (falls back to Aviator banner if no slider images yet)
+            AutoSliderBannerCarousel(
+                sliders = sliders,
+                onFallbackBannerClick = onAviatorBannerClick,
+                onSliderClick = onSliderClick,
             )
 
             // 3. Compact Glass-morphism Running Latest Updates Marquee Bar
@@ -103,26 +114,101 @@ fun LobbyHomeScreen(
                 tickerText = marqueeText,
             )
 
-            // 4. Real-time Cloud Firestore Sync Status Pill
-            CloudSyncStatusPill(
-                isSynced = isCloudSynced,
-                statusLabel = cloudSyncLabel,
-                onClick = onCloudSyncClick,
-            )
+            // 4. Real-Time Cloud Firestore Game Grid (zero hardcoded demo games)
+            if (lobbyState.games.isNotEmpty()) {
+                LobbyGameCardsRow(
+                    games = lobbyState.games,
+                    onCardClick = onGameCardClick,
+                    onFavoriteToggle = onFavoriteToggle,
+                    onDownloadClick = onDownloadClick,
+                )
+            } else {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0xCC081D26),
+                    border = BorderStroke(1.2.dp, GoldPrimary.copy(alpha = 0.65f)),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 26.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        when {
+                            lobbyState.gamesLoading -> {
+                                CircularProgressIndicator(
+                                    color = GoldBright,
+                                    strokeWidth = 3.dp,
+                                    modifier = Modifier.size(34.dp),
+                                )
+                                Text(
+                                    text = "Loading live games from Firestore...",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
 
-            // 5. Glossy Games Dropdown Box Button (6 requested games)
-            LobbyGamesDropdownBox(
-                games = lobbyState.games,
-                onGameClick = onGameCardClick,
-            )
+                            lobbyState.gamesError.isNotBlank() -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Retry loading games",
+                                    tint = GoldBright,
+                                    modifier = Modifier.size(32.dp),
+                                )
+                                Text(
+                                    text = "Unable to load live games",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Text(
+                                    text = lobbyState.gamesError,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xCCFFFFFF),
+                                    textAlign = TextAlign.Center,
+                                )
+                                Button(
+                                    onClick = onRetryGames,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = GoldPrimary,
+                                        contentColor = Color(0xFF231500),
+                                    ),
+                                    modifier = Modifier.testTag("retry_games_button"),
+                                ) {
+                                    Text("Retry", fontWeight = FontWeight.Black)
+                                }
+                            }
 
-            // 6. Nine-Card Game Grid (3 rows × 3 columns)
-            LobbyGameCardsRow(
-                games = lobbyState.games,
-                onCardClick = onGameCardClick,
-                onFavoriteToggle = onFavoriteToggle,
-                onDownloadClick = onDownloadClick,
-            )
+                            else -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.SportsEsports,
+                                    contentDescription = "No games published",
+                                    tint = GoldBright,
+                                    modifier = Modifier.size(36.dp),
+                                )
+                                Text(
+                                    text = "No games published yet",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Text(
+                                    text = "Games added in the Admin panel will appear here in real time.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xCCFFFFFF),
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
         }

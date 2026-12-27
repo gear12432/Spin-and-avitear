@@ -39,6 +39,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -296,11 +297,16 @@ fun GameDetailScreen(
             border = BorderStroke(2.dp, GoldPrimary),
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val fallbackPainter = painterResource(game.imageRes)
+                val imageModel = remember(game.imageUrl, game.imageRes) {
+                    com.example.firebase.GameImageCodec.resolveModel(game.imageUrl, game.imageRes)
+                }
                 AsyncImage(
-                    model = game.imageRes,
+                    model = imageModel,
                     contentDescription = game.title,
-                    placeholder = preview,
-                    error = preview,
+                    placeholder = fallbackPainter,
+                    error = fallbackPainter,
+                    fallback = fallbackPainter,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxWidth()

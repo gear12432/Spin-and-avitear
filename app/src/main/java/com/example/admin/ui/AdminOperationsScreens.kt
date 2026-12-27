@@ -25,14 +25,20 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SupportAgent
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -52,43 +58,36 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import com.example.admin.data.AdminChatEntity
 import com.example.admin.data.AdminConfigEntity
 import com.example.admin.data.AdminRequestEntity
 import com.example.admin.data.AdminSliderEntity
 import com.example.admin.data.AdminUserEntity
-import com.example.ui.theme.CoralError
-import com.example.ui.theme.CyanGlow
-import com.example.ui.theme.EmeraldAccent
-import com.example.ui.theme.GoldBright
-import com.example.ui.theme.GoldPrimary
-import com.example.ui.theme.MidnightBgBottom
-import com.example.ui.theme.RoyalPurpleBright
-import com.example.ui.theme.SapphireAccent
-import com.example.ui.theme.SurfaceBorder
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.SurfaceCardElevated
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.firebase.GameImageCodec
 import com.example.ui.util.CurrencyFormatter
 
 @Composable
 fun AdminUsersScreen(
     users: List<AdminUserEntity>,
-    onAddUser: (name: String, phone: String, balance: Long, role: String) -> Unit,
+    isCloudLive: Boolean,
+    onRefresh: () -> Unit,
+    onUserClick: (AdminUserEntity) -> Unit,
     onToggleBlocked: (AdminUserEntity) -> Unit,
     onUpdateBalance: (AdminUserEntity, Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("ALL") } // ALL, ACTIVE, BLOCKED
-    var showAddDialog by remember { mutableStateOf(false) }
     var editingUser by remember { mutableStateOf<AdminUserEntity?>(null) }
 
     val filtered = remember(users, query, filter) {
@@ -117,8 +116,8 @@ fun AdminUsersScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Search name or phone", color = TextMuted) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Search users", tint = CyanGlow) },
+                placeholder = { Text("Search name, phone or email", color = AdminColors.TextMuted) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Search users", tint = AdminColors.Blue) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 colors = adminTextFieldColors(),
@@ -126,20 +125,15 @@ fun AdminUsersScreen(
                     .weight(1f)
                     .testTag("users_search_input"),
             )
-            Button(
-                onClick = { showAddDialog = true },
+            OutlinedButton(
+                onClick = onRefresh,
+                border = BorderStroke(1.dp, AdminColors.BorderStrong),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = GoldPrimary,
-                    contentColor = MidnightBgBottom,
-                ),
                 modifier = Modifier
                     .height(52.dp)
-                    .testTag("add_user_button"),
+                    .testTag("refresh_users_button"),
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Add user", modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.size(4.dp))
-                Text("Add", fontWeight = FontWeight.Black)
+                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh users", tint = AdminColors.Emerald, modifier = Modifier.size(20.dp))
             }
         }
 
@@ -151,40 +145,86 @@ fun AdminUsersScreen(
                 FilterChip(
                     selected = filter == key,
                     onClick = { filter = key },
-                    label = { Text(label) },
+                    label = { Text(label, fontWeight = FontWeight.SemiBold) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = EmeraldAccent.copy(alpha = 0.2f),
-                        selectedLabelColor = EmeraldAccent,
-                        labelColor = TextSecondary,
+                        containerColor = AdminColors.Surface,
+                        selectedContainerColor = AdminColors.EmeraldSoft,
+                        selectedLabelColor = AdminColors.Emerald,
+                        labelColor = AdminColors.TextSecondary,
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = filter == key,
+                        borderColor = AdminColors.Border,
+                        selectedBorderColor = AdminColors.EmeraldBorder,
                     ),
                     modifier = Modifier.testTag("user_filter_$key"),
                 )
             }
         }
 
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f),
-        ) {
-            items(filtered, key = { it.id }) { user ->
-                UserCard(
-                    user = user,
-                    onEditBalance = { editingUser = user },
-                    onToggleBlock = { onToggleBlocked(user) },
-                )
+        if (filtered.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = AdminColors.Surface,
+                    border = BorderStroke(1.dp, AdminColors.Border),
+                    shadowElevation = 1.dp,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(AdminColors.BlueSoft),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.Group, contentDescription = null, tint = AdminColors.Blue, modifier = Modifier.size(26.dp))
+                        }
+                        Text(
+                            text = if (isCloudLive) "No Users Found" else "Waiting for Cloud Firestore",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = AdminColors.TextPrimary,
+                        )
+                        Text(
+                            text = if (isCloudLive) {
+                                "Real player accounts automatically appear here in real time when they sign up in the User app."
+                            } else {
+                                "Zero demo users are shown. Connect Firebase Firestore & sign in as Admin to stream live [users] records."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AdminColors.TextSecondary,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
             }
-            item { Spacer(modifier = Modifier.height(12.dp)) }
+        } else {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                items(filtered, key = { it.id }) { user ->
+                    UserCard(
+                        user = user,
+                        onClick = { onUserClick(user) },
+                        onEditBalance = { editingUser = user },
+                        onToggleBlock = { onToggleBlocked(user) },
+                    )
+                }
+                item { Spacer(modifier = Modifier.height(12.dp)) }
+            }
         }
-    }
-
-    if (showAddDialog) {
-        AddUserDialog(
-            onDismiss = { showAddDialog = false },
-            onConfirm = { name, phone, balance, role ->
-                onAddUser(name, phone, balance, role)
-                showAddDialog = false
-            },
-        )
     }
 
     editingUser?.let { user ->
@@ -202,20 +242,37 @@ fun AdminUsersScreen(
 @Composable
 private fun UserCard(
     user: AdminUserEntity,
+    onClick: () -> Unit,
     onEditBalance: () -> Unit,
     onToggleBlock: () -> Unit,
 ) {
     val isAdmin = user.role == "ADMIN"
     val accent = when {
-        user.isBlocked -> CoralError
-        isAdmin -> GoldBright
-        else -> EmeraldAccent
+        user.isBlocked -> AdminColors.Danger
+        isAdmin -> AdminColors.Amber
+        else -> AdminColors.Emerald
     }
+    val softBg = when {
+        user.isBlocked -> AdminColors.DangerSoft
+        isAdmin -> AdminColors.AmberSoft
+        else -> AdminColors.EmeraldSoft
+    }
+    val border = when {
+        user.isBlocked -> AdminColors.DangerBorder
+        isAdmin -> AdminColors.AmberBorder
+        else -> AdminColors.Border
+    }
+
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("user_card_${user.id}"),
         shape = RoundedCornerShape(16.dp),
-        color = SurfaceCardElevated,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+        color = AdminColors.Surface,
+        border = BorderStroke(1.dp, border),
+        shadowElevation = 2.dp,
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -227,9 +284,9 @@ private fun UserCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.16f)),
+                        .background(softBg),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -242,14 +299,16 @@ private fun UserCard(
                     Text(
                         text = user.name,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = TextPrimary,
+                        color = AdminColors.TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = user.phone,
+                        text = user.phone.ifBlank { "No phone/email" },
                         style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary,
+                        color = AdminColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
@@ -259,12 +318,12 @@ private fun UserCard(
                             fontWeight = FontWeight.Black,
                             fontFeatureSettings = "tnum",
                         ),
-                        color = GoldBright,
+                        color = AdminColors.Amber,
                     )
                     Text(
                         text = "VIP ${user.vipLevel}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = CyanGlow,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = AdminColors.Blue,
                     )
                 }
             }
@@ -275,25 +334,25 @@ private fun UserCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    GameTagChip(user.role, if (isAdmin) GoldBright else SapphireAccent)
-                    GameTagChip(if (user.isBlocked) "BLOCKED" else "ACTIVE", if (user.isBlocked) CoralError else EmeraldAccent)
+                    GameTagChip(user.role, if (isAdmin) AdminColors.Amber else AdminColors.Blue, if (isAdmin) AdminColors.AmberSoft else AdminColors.BlueSoft)
+                    GameTagChip(if (user.isBlocked) "BLOCKED" else "ACTIVE", if (user.isBlocked) AdminColors.Danger else AdminColors.Emerald, if (user.isBlocked) AdminColors.DangerSoft else AdminColors.EmeraldSoft)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(
                         onClick = onEditBalance,
-                        border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.6f)),
+                        border = BorderStroke(1.dp, AdminColors.AmberBorder),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("edit_balance_${user.id}"),
                     ) {
-                        Icon(Icons.Rounded.Edit, contentDescription = null, tint = GoldBright, modifier = Modifier.size(15.dp))
+                        Icon(Icons.Rounded.Edit, contentDescription = null, tint = AdminColors.Amber, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.size(4.dp))
-                        Text("Balance", color = GoldBright, style = MaterialTheme.typography.labelMedium)
+                        Text("Balance", color = AdminColors.Amber, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                     }
                     OutlinedButton(
                         onClick = onToggleBlock,
-                        border = BorderStroke(1.dp, if (user.isBlocked) EmeraldAccent else CoralError),
+                        border = BorderStroke(1.dp, if (user.isBlocked) AdminColors.EmeraldBorder else AdminColors.DangerBorder),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .height(48.dp)
@@ -302,72 +361,20 @@ private fun UserCard(
                         Icon(
                             imageVector = if (user.isBlocked) Icons.Rounded.CheckCircle else Icons.Rounded.Block,
                             contentDescription = null,
-                            tint = if (user.isBlocked) EmeraldAccent else CoralError,
+                            tint = if (user.isBlocked) AdminColors.Emerald else AdminColors.Danger,
                             modifier = Modifier.size(15.dp),
                         )
                         Spacer(modifier = Modifier.size(4.dp))
                         Text(
                             text = if (user.isBlocked) "Unblock" else "Block",
-                            color = if (user.isBlocked) EmeraldAccent else CoralError,
-                            style = MaterialTheme.typography.labelMedium,
+                            color = if (user.isBlocked) AdminColors.Emerald else AdminColors.Danger,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         )
                     }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun AddUserDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (String, String, Long, String) -> Unit,
-) {
-    var name by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
-    var balance by remember { mutableStateOf("500") }
-    var isAdmin by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = SurfaceCard,
-        title = { Text("Add New Account", color = GoldBright, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, singleLine = true, colors = adminTextFieldColors())
-                OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone Number") }, singleLine = true, colors = adminTextFieldColors())
-                OutlinedTextField(
-                    value = balance,
-                    onValueChange = { balance = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Opening Balance (₹)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    colors = adminTextFieldColors(),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Make Admin Account", color = TextPrimary)
-                    Switch(checked = isAdmin, onCheckedChange = { isAdmin = it }, colors = adminSwitchColors())
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (name.isNotBlank()) {
-                        onConfirm(name, phone.ifBlank { "+91 00000 00000" }, balance.toLongOrNull() ?: 0L, if (isAdmin) "ADMIN" else "USER")
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = MidnightBgBottom),
-            ) { Text("Create", fontWeight = FontWeight.Black) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = TextSecondary) }
-        },
-    )
 }
 
 @Composable
@@ -379,8 +386,8 @@ private fun EditBalanceDialog(
     var amount by remember { mutableStateOf(user.balance.toString()) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SurfaceCard,
-        title = { Text("Edit ${user.name} Balance", color = GoldBright, fontWeight = FontWeight.Bold) },
+        containerColor = AdminColors.Surface,
+        title = { Text("Edit ${user.name} Balance", color = AdminColors.TextPrimary, fontWeight = FontWeight.Bold) },
         text = {
             OutlinedTextField(
                 value = amount,
@@ -395,11 +402,11 @@ private fun EditBalanceDialog(
         confirmButton = {
             Button(
                 onClick = { onConfirm(amount.toLongOrNull() ?: user.balance) },
-                colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = MidnightBgBottom),
-            ) { Text("Update", fontWeight = FontWeight.Black) }
+                colors = ButtonDefaults.buttonColors(containerColor = AdminColors.Emerald, contentColor = Color.White),
+            ) { Text("Update", fontWeight = FontWeight.Bold) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = TextSecondary) }
+            TextButton(onClick = onDismiss) { Text("Cancel", color = AdminColors.TextSecondary) }
         },
     )
 }
@@ -407,7 +414,7 @@ private fun EditBalanceDialog(
 @Composable
 fun AdminMoneyRequestsScreen(
     requests: List<AdminRequestEntity>,
-    type: String, // ADD_MONEY or WITHDRAWAL
+    type: String,
     onApprove: (AdminRequestEntity) -> Unit,
     onReject: (AdminRequestEntity) -> Unit,
     modifier: Modifier = Modifier,
@@ -427,9 +434,10 @@ fun AdminMoneyRequestsScreen(
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            color = SurfaceCard,
-            border = BorderStroke(1.dp, if (type == "ADD_MONEY") CyanGlow.copy(alpha = 0.5f) else GoldPrimary.copy(alpha = 0.5f)),
+            shape = RoundedCornerShape(16.dp),
+            color = AdminColors.Surface,
+            border = BorderStroke(1.dp, if (type == "ADD_MONEY") AdminColors.BlueBorder else AdminColors.AmberBorder),
+            shadowElevation = 1.dp,
         ) {
             Row(
                 modifier = Modifier.padding(14.dp),
@@ -440,20 +448,20 @@ fun AdminMoneyRequestsScreen(
                     Text(
                         text = if (type == "ADD_MONEY") "Add Money Requests" else "Withdrawal Requests",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = TextPrimary,
+                        color = AdminColors.TextPrimary,
                     )
                     Text(
                         text = "$pendingCount Pending review",
                         style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary,
+                        color = AdminColors.TextSecondary,
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("Approved Total", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                    Text("Approved Total", style = MaterialTheme.typography.labelSmall, color = AdminColors.TextMuted)
                     Text(
                         text = CurrencyFormatter.formatRupees(approvedTotal),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, fontFeatureSettings = "tnum"),
-                        color = GoldBright,
+                        color = AdminColors.Amber,
                     )
                 }
             }
@@ -469,9 +477,16 @@ fun AdminMoneyRequestsScreen(
                     onClick = { statusFilter = tab },
                     label = { Text(tab.lowercase().replaceFirstChar { it.uppercase() }) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = GoldPrimary.copy(alpha = 0.2f),
-                        selectedLabelColor = GoldBright,
-                        labelColor = TextSecondary,
+                        containerColor = AdminColors.Surface,
+                        selectedContainerColor = AdminColors.AmberSoft,
+                        selectedLabelColor = AdminColors.Amber,
+                        labelColor = AdminColors.TextSecondary,
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = statusFilter == tab,
+                        borderColor = AdminColors.Border,
+                        selectedBorderColor = AdminColors.AmberBorder,
                     ),
                     modifier = Modifier.testTag("req_filter_${type}_$tab"),
                 )
@@ -485,7 +500,17 @@ fun AdminMoneyRequestsScreen(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("No requests in this filter.", color = TextMuted)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = AdminColors.Surface,
+                    border = BorderStroke(1.dp, AdminColors.Border),
+                ) {
+                    Text(
+                        text = "No real-time requests in this filter.",
+                        color = AdminColors.TextMuted,
+                        modifier = Modifier.padding(20.dp),
+                    )
+                }
             }
         } else {
             LazyColumn(
@@ -494,15 +519,21 @@ fun AdminMoneyRequestsScreen(
             ) {
                 items(typedRequests, key = { it.id }) { req ->
                     val statusColor = when (req.status) {
-                        "APPROVED" -> EmeraldAccent
-                        "REJECTED" -> CoralError
-                        else -> GoldBright
+                        "APPROVED" -> AdminColors.Emerald
+                        "REJECTED" -> AdminColors.Danger
+                        else -> AdminColors.Amber
+                    }
+                    val statusSoft = when (req.status) {
+                        "APPROVED" -> AdminColors.EmeraldSoft
+                        "REJECTED" -> AdminColors.DangerSoft
+                        else -> AdminColors.AmberSoft
                     }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
-                        color = SurfaceCardElevated,
-                        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.45f)),
+                        color = AdminColors.Surface,
+                        border = BorderStroke(1.dp, AdminColors.Border),
+                        shadowElevation = 2.dp,
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
@@ -514,24 +545,24 @@ fun AdminMoneyRequestsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column {
-                                    Text(req.userName, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = TextPrimary)
+                                    Text(req.userName, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = AdminColors.TextPrimary)
                                     Text(
                                         text = CurrencyFormatter.formatTime(req.createdAt),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = TextMuted,
+                                        color = AdminColors.TextMuted,
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
                                         text = CurrencyFormatter.formatRupees(req.amount),
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, fontFeatureSettings = "tnum"),
-                                        color = GoldBright,
+                                        color = AdminColors.Amber,
                                     )
-                                    GameTagChip(req.status, statusColor)
+                                    GameTagChip(req.status, statusColor, statusSoft)
                                 }
                             }
                             if (req.note.isNotBlank()) {
-                                Text(req.note, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                Text(req.note, style = MaterialTheme.typography.bodySmall, color = AdminColors.TextSecondary)
                             }
                             if (req.status == "PENDING") {
                                 Row(
@@ -540,7 +571,7 @@ fun AdminMoneyRequestsScreen(
                                 ) {
                                     Button(
                                         onClick = { onApprove(req) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldAccent, contentColor = MidnightBgBottom),
+                                        colors = ButtonDefaults.buttonColors(containerColor = AdminColors.Emerald, contentColor = Color.White),
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier
                                             .weight(1f)
@@ -549,20 +580,20 @@ fun AdminMoneyRequestsScreen(
                                     ) {
                                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.size(4.dp))
-                                        Text("Approve", fontWeight = FontWeight.Black)
+                                        Text("Approve", fontWeight = FontWeight.Bold)
                                     }
                                     OutlinedButton(
                                         onClick = { onReject(req) },
-                                        border = BorderStroke(1.dp, CoralError),
+                                        border = BorderStroke(1.dp, AdminColors.DangerBorder),
                                         shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(48.dp)
                                             .testTag("reject_req_${req.id}"),
                                     ) {
-                                        Icon(Icons.Rounded.Close, contentDescription = null, tint = CoralError, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Rounded.Close, contentDescription = null, tint = AdminColors.Danger, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.size(4.dp))
-                                        Text("Reject", color = CoralError, fontWeight = FontWeight.Bold)
+                                        Text("Reject", color = AdminColors.Danger, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -578,29 +609,34 @@ fun AdminMoneyRequestsScreen(
 @Composable
 fun AdminSliderScreen(
     sliders: List<AdminSliderEntity>,
-    onAddSlider: (String, String) -> Unit,
+    sliderImageUrls: Map<Long, String>,
+    onAddSliderClick: () -> Unit,
     onToggleSlider: (AdminSliderEntity) -> Unit,
     onDeleteSlider: (AdminSliderEntity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var showAddDialog by remember { mutableStateOf(false) }
-
     Column(
         modifier = modifier.padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column {
-                Text("Lobby Sliders & Ticker", style = MaterialTheme.typography.titleLarge, color = GoldBright)
-                Text("${sliders.count { it.isActive }} active banners", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Lobby Sliders & Ticker",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = AdminColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text("${sliders.count { it.isActive }} active banners", style = MaterialTheme.typography.labelSmall, color = AdminColors.TextSecondary)
             }
             Button(
-                onClick = { showAddDialog = true },
-                colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = MidnightBgBottom),
+                onClick = onAddSliderClick,
+                colors = ButtonDefaults.buttonColors(containerColor = AdminColors.Emerald, contentColor = Color.White),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .height(48.dp)
@@ -608,74 +644,84 @@ fun AdminSliderScreen(
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.size(4.dp))
-                Text("Add Slider", fontWeight = FontWeight.Black)
+                Text("Add Slider", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
         }
 
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f),
-        ) {
-            items(sliders, key = { it.id }) { slider ->
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = SurfaceCardElevated,
-                    border = BorderStroke(1.dp, if (slider.isActive) EmeraldAccent.copy(alpha = 0.5f) else SurfaceBorder),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(
-                            Icons.Rounded.ViewCarousel,
-                            contentDescription = "Slider banner",
-                            tint = if (slider.isActive) EmeraldAccent else TextMuted,
-                        )
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(slider.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = TextPrimary)
-                            Text(slider.message, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        if (sliders.isEmpty()) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Surface(shape = RoundedCornerShape(16.dp), color = AdminColors.Surface, border = BorderStroke(1.dp, AdminColors.Border)) {
+                    Text(
+                        "No sliders in Firestore yet. Tap + Add Slider to pick a banner image & auto-slide it live in the User app.",
+                        color = AdminColors.TextMuted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(20.dp),
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                items(sliders, key = { it.id }) { slider ->
+                    val rawImage = sliderImageUrls[slider.id].orEmpty().trim()
+                    val imageModel = remember(rawImage) {
+                        when {
+                            rawImage.isEmpty() -> null
+                            rawImage.startsWith("data:image/", ignoreCase = true) -> GameImageCodec.decodeDataUri(rawImage)
+                            else -> rawImage
                         }
-                        Switch(checked = slider.isActive, onCheckedChange = { onToggleSlider(slider) }, colors = adminSwitchColors())
-                        IconButton(onClick = { onDeleteSlider(slider) }, modifier = Modifier.testTag("delete_slider_${slider.id}")) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Delete slider", tint = CoralError)
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = AdminColors.Surface,
+                        border = BorderStroke(1.dp, if (slider.isActive) AdminColors.EmeraldBorder else AdminColors.Border),
+                        shadowElevation = 2.dp,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (imageModel != null) {
+                                AsyncImage(
+                                    model = imageModel,
+                                    contentDescription = slider.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(16f / 7.2f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(AdminColors.SurfaceAlt),
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (imageModel == null) {
+                                    Icon(
+                                        Icons.Rounded.ViewCarousel,
+                                        contentDescription = "Slider banner",
+                                        tint = if (slider.isActive) AdminColors.Emerald else AdminColors.TextMuted,
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(slider.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = AdminColors.TextPrimary)
+                                    Text(slider.message, style = MaterialTheme.typography.bodySmall, color = AdminColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                                Switch(checked = slider.isActive, onCheckedChange = { onToggleSlider(slider) }, colors = adminSwitchColors())
+                                IconButton(onClick = { onDeleteSlider(slider) }, modifier = Modifier.testTag("delete_slider_${slider.id}")) {
+                                    Icon(Icons.Rounded.Delete, contentDescription = "Delete slider", tint = AdminColors.Danger)
+                                }
+                            }
                         }
                     }
                 }
+                item { Spacer(modifier = Modifier.height(12.dp)) }
             }
-            item { Spacer(modifier = Modifier.height(12.dp)) }
         }
-    }
-
-    if (showAddDialog) {
-        var title by remember { mutableStateOf("") }
-        var message by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            containerColor = SurfaceCard,
-            title = { Text("Add Slider Banner", color = GoldBright, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, colors = adminTextFieldColors())
-                    OutlinedTextField(value = message, onValueChange = { message = it }, label = { Text("Scrolling Update Text") }, minLines = 2, colors = adminTextFieldColors())
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (title.isNotBlank() && message.isNotBlank()) {
-                            onAddSlider(title, message)
-                            showAddDialog = false
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = MidnightBgBottom),
-                ) { Text("Save", fontWeight = FontWeight.Black) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text("Cancel", color = TextSecondary) }
-            },
-        )
     }
 }
 
@@ -700,14 +746,15 @@ fun AdminContactUsScreen(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                color = SurfaceCardElevated,
-                border = BorderStroke(1.dp, CyanGlow.copy(alpha = 0.45f)),
+                color = AdminColors.Surface,
+                border = BorderStroke(1.dp, AdminColors.Border),
+                shadowElevation = 2.dp,
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("Support Contact Details", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = GoldBright)
+                    Text("Support Contact Details", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = AdminColors.TextPrimary)
                     OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Support Phone") }, singleLine = true, colors = adminTextFieldColors(), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Support Email") }, singleLine = true, colors = adminTextFieldColors(), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = telegram, onValueChange = { telegram = it }, label = { Text("Telegram / Channel") }, singleLine = true, colors = adminTextFieldColors(), modifier = Modifier.fillMaxWidth())
@@ -721,7 +768,7 @@ fun AdminContactUsScreen(
                                 ),
                             )
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = MidnightBgBottom),
+                        colors = ButtonDefaults.buttonColors(containerColor = AdminColors.Emerald, contentColor = Color.White),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -730,7 +777,7 @@ fun AdminContactUsScreen(
                     ) {
                         Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.size(6.dp))
-                        Text("Save Support Info", fontWeight = FontWeight.Black)
+                        Text("Save Support Info", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -739,59 +786,69 @@ fun AdminContactUsScreen(
         item {
             Text(
                 text = "Chat Requests (${chats.count { it.status == "OPEN" }} Open)",
-                style = MaterialTheme.typography.titleLarge,
-                color = GoldBright,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = AdminColors.TextPrimary,
             )
         }
 
-        items(chats, key = { it.id }) { chat ->
-            val open = chat.status == "OPEN"
-            val accent = if (open) RoyalPurpleBright else EmeraldAccent
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = SurfaceCard,
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Rounded.SupportAgent, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-                            Text(chat.userName, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = TextPrimary)
-                        }
-                        GameTagChip(chat.status, accent)
-                    }
-                    Text(chat.message, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                    if (chat.reply.isNotBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = SurfaceCardElevated,
-                            border = BorderStroke(0.8.dp, EmeraldAccent.copy(alpha = 0.4f)),
+        if (chats.isEmpty()) {
+            item {
+                Surface(shape = RoundedCornerShape(16.dp), color = AdminColors.Surface, border = BorderStroke(1.dp, AdminColors.Border), modifier = Modifier.fillMaxWidth()) {
+                    Text("No support chat requests in Firestore yet.", color = AdminColors.TextMuted, modifier = Modifier.padding(16.dp))
+                }
+            }
+        } else {
+            items(chats, key = { it.id }) { chat ->
+                val open = chat.status == "OPEN"
+                val accent = if (open) AdminColors.Purple else AdminColors.Emerald
+                val softBg = if (open) AdminColors.PurpleSoft else AdminColors.EmeraldSoft
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = AdminColors.Surface,
+                    border = BorderStroke(1.dp, AdminColors.Border),
+                    shadowElevation = 1.dp,
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = "Reply: ${chat.reply}",
-                                modifier = Modifier.padding(8.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = EmeraldAccent,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.SupportAgent, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                                Text(chat.userName, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = AdminColors.TextPrimary)
+                            }
+                            GameTagChip(chat.status, accent, softBg)
                         }
-                    }
-                    if (open) {
-                        Button(
-                            onClick = { replyingChat = chat },
-                            colors = ButtonDefaults.buttonColors(containerColor = RoyalPurpleBright, contentColor = MidnightBgBottom),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("reply_chat_${chat.id}"),
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.Reply, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.size(6.dp))
-                            Text("Reply & Resolve", fontWeight = FontWeight.Bold)
+                        Text(chat.message, style = MaterialTheme.typography.bodyMedium, color = AdminColors.TextSecondary)
+                        if (chat.reply.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = AdminColors.EmeraldSoft,
+                                border = BorderStroke(0.8.dp, AdminColors.EmeraldBorder),
+                            ) {
+                                Text(
+                                    text = "Reply: ${chat.reply}",
+                                    modifier = Modifier.padding(8.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = AdminColors.Emerald,
+                                )
+                            }
+                        }
+                        if (open) {
+                            Button(
+                                onClick = { replyingChat = chat },
+                                colors = ButtonDefaults.buttonColors(containerColor = AdminColors.Purple, contentColor = Color.White),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("reply_chat_${chat.id}"),
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.Reply, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.size(6.dp))
+                                Text("Reply & Resolve", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
@@ -804,8 +861,8 @@ fun AdminContactUsScreen(
         var replyText by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { replyingChat = null },
-            containerColor = SurfaceCard,
-            title = { Text("Reply to ${chat.userName}", color = GoldBright, fontWeight = FontWeight.Bold) },
+            containerColor = AdminColors.Surface,
+            title = { Text("Reply to ${chat.userName}", color = AdminColors.TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = replyText,
@@ -824,11 +881,11 @@ fun AdminContactUsScreen(
                             replyingChat = null
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = MidnightBgBottom),
-                ) { Text("Send", fontWeight = FontWeight.Black) }
+                    colors = ButtonDefaults.buttonColors(containerColor = AdminColors.Emerald, contentColor = Color.White),
+                ) { Text("Send", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { replyingChat = null }) { Text("Cancel", color = TextSecondary) }
+                TextButton(onClick = { replyingChat = null }) { Text("Cancel", color = AdminColors.TextSecondary) }
             },
         )
     }

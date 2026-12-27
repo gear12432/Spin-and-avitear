@@ -29,7 +29,7 @@ data class FsUserProfile(
     val name: String = "",
     val email: String = "",
     val mobile: String = "",
-    val currentBalance: Long = 1000L,
+    val currentBalance: Long = 0L,
     val winBalance: Long = 0L,
     val vipLevel: Int = 5,
     val role: String = "USER",
@@ -50,6 +50,7 @@ data class FsGameConfig(
     val maxBet: Long = 5000L,
     val maxMultiplier: String = "9x",
     val notice: String = "Live & running smoothly",
+    val imageUrl: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )
 
@@ -73,6 +74,7 @@ data class FsLobbySlider(
     @com.google.firebase.firestore.DocumentId val id: String = "",
     val title: String = "",
     val message: String = "",
+    val imageUrl: String = "",
     val active: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
 )
@@ -88,6 +90,20 @@ data class FsSupportChat(
     val status: String = "OPEN",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class FsGameHistory(
+    @com.google.firebase.firestore.DocumentId val id: String = "",
+    val userId: String = "",
+    val userName: String = "",
+    val gameName: String = "",
+    val betAmount: Long = 0L,
+    val multiplier: String = "1.00x",
+    val resultAmount: Long = 0L,
+    val status: String = "LOSS", // WIN, LOSS, CASHOUT
+    @ServerTimestamp val createdAt: Timestamp? = null,
 )
 
 @Keep
@@ -127,6 +143,41 @@ data class FsAppConfig(
     val forceUpdate: Boolean = false,
     val updateUrl: String = "",
     val updateNotes: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class FsAviatorControl(
+    @com.google.firebase.firestore.DocumentId val id: String = "config",
+    val autoSmallEnabled: Boolean = false,
+    val sequenceCsv: String = "",
+    val sequenceCount: Int = 0,
+    val manualCrashOverride: Double = 0.0,
+    val manualCrashToken: Long = 0L,
+    val fileName: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class FsAviatorLiveState(
+    @com.google.firebase.firestore.DocumentId val id: String = "state",
+    val status: String = "WAITING", // WAITING, FLYING, CRASHED
+    val multiplier: Double = 1.00,
+    val roundNumber: Int = 0,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class FsAviatorActiveBet(
+    @com.google.firebase.firestore.DocumentId val id: String = "",
+    val userId: String = "",
+    val userName: String = "",
+    val betAmount: Long = 0L,
+    val roundNumber: Int = 0,
+    val status: String = "IDLE", // QUEUED, ACTIVE, IDLE
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )
 
@@ -171,6 +222,14 @@ class Spin567FirestoreRepository(
         )
     }
 
+    fun observePublicGames(): Flow<List<FsGameConfig>> {
+        val path = "games"
+        return db.collection(path)
+            .snapshots()
+            .map { snap -> snap.toObjects(FsGameConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+            .catch { error -> logPublicFlowError(error, OperationType.LIST, path) }
+    }
+
     fun observeSliders(): Flow<List<FsLobbySlider>> = flow {
         val uid = requireUserId()
         val path = "sliders"
@@ -180,6 +239,14 @@ class Spin567FirestoreRepository(
                 .map { snap -> snap.toObjects(FsLobbySlider::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
                 .catch { error -> logFlowError(error, OperationType.LIST, path, uid) },
         )
+    }
+
+    fun observePublicSliders(): Flow<List<FsLobbySlider>> {
+        val path = "sliders"
+        return db.collection(path)
+            .snapshots()
+            .map { snap -> snap.toObjects(FsLobbySlider::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+            .catch { error -> logPublicFlowError(error, OperationType.LIST, path) }
     }
 
     fun observeMyRequests(): Flow<List<FsWalletRequest>> = flow {
@@ -264,24 +331,25 @@ class Spin567FirestoreRepository(
         name: String,
         email: String,
         mobile: String,
-        currentBalance: Long,
-        winBalance: Long,
-    ): Result<Unit> {
+    ): Result<FsUserProfile> {
         var docPath = "users/unauthenticated"
         return try {
             val uid = requireUserId()
             docPath = "users/$uid"
             val docRef = db.collection("users").document(uid)
-            val exists = docRef.get().await().exists()
-            if (!exists) {
+            val snapshot = docRef.get().await()
+            if (!snapshot.exists()) {
+                val safeName = name.trim().ifBlank { "Player 567" }.take(80)
+                val safeEmail = email.trim().take(120)
+                val safeMobile = mobile.trim().take(20)
                 val createPayload = mapOf(
                     "userId" to uid,
-                    "name" to name.trim().ifBlank { "Player 567" }.take(80),
-                    "email" to email.trim().take(120),
-                    "mobile" to mobile.trim().take(20),
-                    "currentBalance" to currentBalance.coerceAtLeast(0L),
-                    "winBalance" to winBalance.coerceAtLeast(0L),
-                    "vipLevel" to 5,
+                    "name" to safeName,
+                    "email" to safeEmail,
+                    "mobile" to safeMobile,
+                    "currentBalance" to 0L,
+                    "winBalance" to 0L,
+                    "vipLevel" to 1,
                     "role" to "USER",
                     "active" to true,
                     "blocked" to false,
@@ -289,19 +357,52 @@ class Spin567FirestoreRepository(
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ).filterValues { it != null }
                 docRef.set(createPayload).await()
+                Result.success(
+                    FsUserProfile(
+                        userId = uid,
+                        name = safeName,
+                        email = safeEmail,
+                        mobile = safeMobile,
+                        currentBalance = 0L,
+                        winBalance = 0L,
+                        vipLevel = 1,
+                        role = "USER",
+                        active = true,
+                        blocked = false,
+                    ),
+                )
             } else {
+                val existingProfile = snapshot.toObject(
+                    FsUserProfile::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                )
+                val resolvedName = name.trim().ifBlank {
+                    existingProfile?.name?.ifBlank { "Player 567" } ?: "Player 567"
+                }.take(80)
+                val resolvedEmail = email.trim().ifBlank {
+                    existingProfile?.email.orEmpty()
+                }.take(120)
+                val resolvedMobile = mobile.trim().ifBlank {
+                    existingProfile?.mobile.orEmpty()
+                }.take(20)
                 val updatePayload = mapOf(
-                    "name" to name.trim().ifBlank { "Player 567" }.take(80),
-                    "email" to email.trim().take(120),
-                    "mobile" to mobile.trim().take(20),
-                    "currentBalance" to currentBalance.coerceAtLeast(0L),
-                    "winBalance" to winBalance.coerceAtLeast(0L),
+                    "name" to resolvedName,
+                    "email" to resolvedEmail,
+                    "mobile" to resolvedMobile,
                     "active" to true,
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
                 docRef.update(updatePayload).await()
+                Result.success(
+                    (existingProfile ?: FsUserProfile(userId = uid)).copy(
+                        userId = uid,
+                        name = resolvedName,
+                        email = resolvedEmail,
+                        mobile = resolvedMobile,
+                        active = true,
+                    ),
+                )
             }
-            Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -371,6 +472,7 @@ class Spin567FirestoreRepository(
                 "maxBet" to game.maxBet.coerceAtLeast(game.minBet.coerceAtLeast(1L)),
                 "maxMultiplier" to game.maxMultiplier.trim().take(20),
                 "notice" to game.notice.trim().take(240),
+                "imageUrl" to game.imageUrl.trim().take(350_000),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
             db.collection("games").document(game.id).set(payload, SetOptions.merge()).await()
@@ -379,6 +481,45 @@ class Spin567FirestoreRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateGameImageForAdmin(gameId: String, imageUrl: String): Result<Unit> {
+        val path = "games/$gameId"
+        return try {
+            requireUserId()
+            require(gameId.isNotBlank())
+            db.collection("games").document(gameId).update(
+                mapOf(
+                    "imageUrl" to imageUrl.trim().take(350_000),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteGameImageForAdmin(gameId: String): Result<Unit> {
+        return updateGameImageForAdmin(gameId = gameId, imageUrl = "")
+    }
+
+    suspend fun deleteGameForAdmin(gameId: String): Result<Unit> {
+        val path = "games/$gameId"
+        return try {
+            requireUserId()
+            require(gameId.isNotBlank())
+            db.collection("games").document(gameId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }
@@ -405,6 +546,106 @@ class Spin567FirestoreRepository(
                 "userName" to userName.trim().ifBlank { "Player 567" }.take(80),
                 "message" to message.trim().take(500),
                 "status" to "OPEN",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            db.collection(path).document().set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeMyGameHistory(): Flow<List<FsGameHistory>> = flow {
+        val uid = requireUserId()
+        val path = "game_history"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("userId", uid)
+                .snapshots()
+                .map { snap -> snap.toObjects(FsGameHistory::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error -> logFlowError(error, OperationType.LIST, path, uid) },
+        )
+    }
+
+    fun observeGameHistoryForUserForAdmin(userId: String): Flow<List<FsGameHistory>> = flow {
+        val uid = requireUserId()
+        val path = "game_history"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("userId", userId)
+                .snapshots()
+                .map { snap -> snap.toObjects(FsGameHistory::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error -> logFlowError(error, OperationType.LIST, path, uid) },
+        )
+    }
+
+    fun observeChatsForUserForAdmin(userId: String): Flow<List<FsSupportChat>> = flow {
+        val uid = requireUserId()
+        val path = "chats"
+        emitAll(
+            db.collection(path)
+                .whereEqualTo("userId", userId)
+                .snapshots()
+                .map { snap -> snap.toObjects(FsSupportChat::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error -> logFlowError(error, OperationType.LIST, path, uid) },
+        )
+    }
+
+    suspend fun recordGameHistory(
+        userName: String,
+        gameName: String,
+        betAmount: Long,
+        multiplier: String,
+        resultAmount: Long,
+        status: String,
+    ): Result<Unit> {
+        val path = "game_history"
+        return try {
+            val uid = requireUserId()
+            val safeStatus = when (status.uppercase()) {
+                "WIN" -> "WIN"
+                "CASHOUT" -> "CASHOUT"
+                else -> "LOSS"
+            }
+            val payload = mapOf(
+                "userId" to uid,
+                "userName" to userName.trim().ifBlank { "Player 567" }.take(80),
+                "gameName" to gameName.trim().ifBlank { "Game" }.take(60),
+                "betAmount" to betAmount.coerceAtLeast(0L),
+                "multiplier" to multiplier.trim().ifBlank { "1.00x" }.take(20),
+                "resultAmount" to resultAmount.coerceAtLeast(0L),
+                "status" to safeStatus,
+                "createdAt" to FieldValue.serverTimestamp(),
+            )
+            db.collection(path).document().set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendAdminReplyChat(
+        targetUserId: String,
+        targetUserName: String,
+        replyMessage: String,
+    ): Result<Unit> {
+        val path = "chats"
+        return try {
+            requireUserId()
+            require(targetUserId.isNotBlank() && replyMessage.isNotBlank())
+            val payload = mapOf(
+                "userId" to targetUserId,
+                "userName" to targetUserName.trim().ifBlank { "Player 567" }.take(80),
+                "message" to "Admin Support Message",
+                "reply" to replyMessage.trim().take(500),
+                "status" to "RESOLVED",
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
@@ -474,13 +715,18 @@ class Spin567FirestoreRepository(
         }
     }
 
-    suspend fun addSliderForAdmin(title: String, message: String): Result<Unit> {
+    suspend fun addSliderForAdmin(
+        title: String,
+        message: String,
+        imageUrl: String = "",
+    ): Result<Unit> {
         val path = "sliders"
         return try {
             requireUserId()
             val payload = mapOf(
-                "title" to title.trim().take(80),
-                "message" to message.trim().take(280),
+                "title" to title.trim().ifBlank { "Spin 567 Banner" }.take(80),
+                "message" to message.trim().ifBlank { "Live offer on Spin 567" }.take(280),
+                "imageUrl" to imageUrl.trim().take(350_000),
                 "active" to true,
                 "createdAt" to FieldValue.serverTimestamp(),
             )
@@ -645,37 +891,175 @@ class Spin567FirestoreRepository(
         return try {
             requireUserId()
             val games = listOf(
-                FsGameConfig("spin_game", "Spin Game", "Wheel", true, 10L, 2000L, "9x", "Live 1× to 9× multiplier wheel"),
-                FsGameConfig("lottery_game", "Lottery Game", "Lotto", true, 20L, 1000L, "1000x", "Daily jackpot lotto draw"),
-                FsGameConfig("teen_patti", "Teen Patti Game", "Cards", true, 50L, 5000L, "50x", "Classic 3-card table"),
-                FsGameConfig("slots_777", "777 Game", "Slots", true, 10L, 1000L, "777x", "Triple seven golden reels"),
-                FsGameConfig("lotus_game", "Lotus Game", "Cards", true, 20L, 2000L, "500x", "Emerald lotus challenge"),
-                FsGameConfig("aviator", "Aviator Game", "Crash", true, 10L, 5000L, "1000x", "Soaring multiplier preview"),
+                FsGameConfig("spin_game", "Spin Game", "Wheel", true, 10L, 2000L, "9x", "Interactive 1× to 9× Spin & Win wheel game", ""),
+                FsGameConfig("lottery_game", "Lottery", "Lotto", true, 20L, 1000L, "1000x", "Golden jackpot lotto globe draw preview", ""),
+                FsGameConfig("teen_patti", "Teen Patti", "Cards", true, 50L, 5000L, "50x", "Royal Indian three-card table classic", ""),
+                FsGameConfig("slots_777", "777 Game", "Slots", true, 10L, 1000L, "777x", "Classic triple-seven blazing golden reels", ""),
+                FsGameConfig("lotus_game", "Lotus Game", "Fish", true, 20L, 2000L, "500x", "Royal golden lotus pond fortune challenge", ""),
+                FsGameConfig("aviator", "Aviator", "Crash", true, 10L, 5000L, "1000x", "High-flying crash preview with soaring multipliers", ""),
+                FsGameConfig("jono_jammer", "Jono Jammer", "Slots", true, 10L, 1000L, "500x", "Rhythm-packed jungle DJ reel adventure", ""),
+                FsGameConfig("cappadocia", "Cappadocia", "Fish", true, 20L, 2000L, "250x", "Soaring hot-air balloon sky challenge", ""),
+                FsGameConfig("jackpot_lotto", "Jackpot", "Lotto", true, 20L, 1000L, "1000x", "Classic red & gold lotto prize machine preview", ""),
             )
             val existingGames = db.collection("games").get().await()
-            if (existingGames.isEmpty) {
-                games.forEach { saveGameConfigForAdmin(it) }
-            }
-            val existingSliders = db.collection("sliders").get().await()
-            if (existingSliders.isEmpty) {
-                addSliderForAdmin("Welcome to Spin 567", "Live: Spin Game, Lottery, Teen Patti, 777 Game, Lotus Game & Aviator!")
-            }
-            val configDoc = db.collection("app_config").document("singleton").get().await()
-            if (!configDoc.exists()) {
-                saveAppConfigForAdmin(
-                    FsAppConfig(
-                        id = "singleton",
-                        supportPhone = "+91 98765 43210",
-                        supportEmail = "support@spin567.demo",
-                        supportTelegram = "@spin567_support",
-                    ),
-                )
+            val existingIds = existingGames.documents.map { it.id }.toSet()
+            existingIds.let { ids ->
+                games.filter { it.id !in ids }.forEach { saveGameConfigForAdmin(it) }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, "games")
+            Result.failure(e)
+        }
+    }
+
+    // ---- Real-Time Aviator Admin Control & Live Telemetry ----
+
+    fun observeAviatorControl(): Flow<FsAviatorControl?> = flow {
+        val uid = requireUserId()
+        val path = "aviator_control/config"
+        emitAll(
+            db.collection("aviator_control").document("config")
+                .snapshots()
+                .map { snap ->
+                    if (!snap.exists()) null
+                    else snap.toObject(FsAviatorControl::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error -> logFlowError(error, OperationType.GET, path, uid) },
+        )
+    }
+
+    suspend fun saveAviatorControlForAdmin(
+        autoSmallEnabled: Boolean,
+        sequenceCsv: String,
+        sequenceCount: Int,
+        manualCrashOverride: Double,
+        manualCrashToken: Long,
+        fileName: String,
+    ): Result<Unit> {
+        val path = "aviator_control/config"
+        return try {
+            requireUserId()
+            val safeCsv = sequenceCsv.take(350_000)
+            val safeOverride = if (manualCrashOverride > 0.0) manualCrashOverride.coerceIn(1.01, 10_000.0) else 0.0
+            val payload = mapOf(
+                "autoSmallEnabled" to autoSmallEnabled,
+                "sequenceCsv" to safeCsv,
+                "sequenceCount" to sequenceCount.coerceIn(0, 20_000),
+                "manualCrashOverride" to safeOverride,
+                "manualCrashToken" to manualCrashToken.coerceAtLeast(0L),
+                "fileName" to fileName.trim().take(160),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            db.collection("aviator_control").document("config").set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeAviatorLiveState(): Flow<FsAviatorLiveState?> = flow {
+        val uid = requireUserId()
+        val path = "aviator_live/state"
+        emitAll(
+            db.collection("aviator_live").document("state")
+                .snapshots()
+                .map { snap ->
+                    if (!snap.exists()) null
+                    else snap.toObject(FsAviatorLiveState::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error -> logFlowError(error, OperationType.GET, path, uid) },
+        )
+    }
+
+    suspend fun publishAviatorLiveState(
+        status: String,
+        multiplier: Double,
+        roundNumber: Int,
+    ): Result<Unit> {
+        val path = "aviator_live/state"
+        return try {
+            requireUserId()
+            val safeStatus = when (status.uppercase()) {
+                "FLYING" -> "FLYING"
+                "CRASHED" -> "CRASHED"
+                else -> "WAITING"
+            }
+            val payload = mapOf(
+                "status" to safeStatus,
+                "multiplier" to multiplier.coerceIn(1.00, 10_000.0),
+                "roundNumber" to roundNumber.coerceAtLeast(0),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            db.collection("aviator_live").document("state").set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeAllAviatorBetsForAdmin(): Flow<List<FsAviatorActiveBet>> = flow {
+        val uid = requireUserId()
+        val path = "aviator_bets"
+        emitAll(
+            db.collection(path)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(FsAviatorActiveBet::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error -> logFlowError(error, OperationType.LIST, path, uid) },
+        )
+    }
+
+    suspend fun upsertMyAviatorBet(
+        userName: String,
+        betAmount: Long,
+        status: String,
+        roundNumber: Int,
+    ): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            val path = "aviator_bets/$uid"
+            val safeStatus = when (status.uppercase()) {
+                "ACTIVE" -> "ACTIVE"
+                "QUEUED" -> "QUEUED"
+                else -> "IDLE"
+            }
+            val payload = mapOf(
+                "userId" to uid,
+                "userName" to userName.trim().ifBlank { "Player 567" }.take(80),
+                "betAmount" to betAmount.coerceIn(0L, 100_000_000L),
+                "roundNumber" to roundNumber.coerceAtLeast(0),
+                "status" to safeStatus,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            db.collection("aviator_bets").document(uid).set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "aviator_bets")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun clearMyAviatorBet(): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            db.collection("aviator_bets").document(uid).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "aviator_bets")
             Result.failure(e)
         }
     }
@@ -687,6 +1071,18 @@ class Spin567FirestoreRepository(
         if (firestoreError == null && error is CancellationException) throw error
         val exceptionToLog = firestoreError ?: (error as? Exception)
         if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+            handleFirestoreError(exceptionToLog, op, path)
+        }
+        throw error
+    }
+
+    private fun logPublicFlowError(error: Throwable, op: OperationType, path: String): Nothing {
+        val firestoreError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (firestoreError == null && error is CancellationException) throw error
+        val exceptionToLog = firestoreError ?: (error as? Exception)
+        if (exceptionToLog != null) {
             handleFirestoreError(exceptionToLog, op, path)
         }
         throw error

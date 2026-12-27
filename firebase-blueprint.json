@@ -32,6 +32,7 @@
         "maxBet": { "type": "integer" },
         "maxMultiplier": { "type": "string" },
         "notice": { "type": "string" },
+        "imageUrl": { "type": "string", "description": "Optional live https:// URL or compact Base64 image data URI edited by Admin." },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "category", "visible", "minBet", "maxBet", "maxMultiplier"]

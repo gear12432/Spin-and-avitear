@@ -14,7 +14,7 @@ data class WalletEntity(
 ) {
     companion object {
         const val SINGLETON_ID = 1
-        const val DEFAULT_STARTING_BALANCE = 1000L
+        const val DEFAULT_STARTING_BALANCE = 0L
     }
 }
 

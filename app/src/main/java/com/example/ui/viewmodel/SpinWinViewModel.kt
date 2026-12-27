@@ -335,6 +335,36 @@ class SpinWinViewModel(
         }
     }
 
+    fun applyCloudBalances(currentBalance: Long, winBalance: Long) {
+        viewModelScope.launch {
+            repository.setBalancesFromCloud(
+                currentBalance = currentBalance,
+                winBalance = winBalance,
+            )
+        }
+    }
+
+    suspend fun placeGameBet(betAmount: Long): Boolean {
+        if (betAmount <= 0L) return false
+        return repository.deductBet(betAmount)
+    }
+
+    fun creditGameWin(betAmount: Long, winAmount: Long, multiplierLabelInt: Int = 1) {
+        viewModelScope.launch {
+            repository.creditGameWin(
+                betAmount = betAmount,
+                winAmount = winAmount,
+                multiplierLabelInt = multiplierLabelInt,
+            )
+        }
+    }
+
+    fun refundGameBet(betAmount: Long) {
+        viewModelScope.launch {
+            repository.refundGameBet(betAmount)
+        }
+    }
+
     companion object {
         private const val SLICE_COUNT = 9
         private const val SLICE_SWEEP = 360f / SLICE_COUNT

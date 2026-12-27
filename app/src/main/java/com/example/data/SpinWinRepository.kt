@@ -23,6 +23,18 @@ class SpinWinRepository(
         }
     }
 
+    suspend fun setBalancesFromCloud(currentBalance: Long, winBalance: Long) {
+        database.withTransaction {
+            val current = dao.getWalletOnce() ?: WalletEntity()
+            dao.upsertWallet(
+                current.copy(
+                    currentBalance = currentBalance.coerceAtLeast(0L),
+                    winBalance = winBalance.coerceAtLeast(0L),
+                ),
+            )
+        }
+    }
+
     suspend fun deductBet(betAmount: Long): Boolean {
         return database.withTransaction {
             val current = dao.getWalletOnce() ?: WalletEntity()
@@ -64,6 +76,39 @@ class SpinWinRepository(
             )
         }
         return winAmount
+    }
+
+    suspend fun creditGameWin(betAmount: Long, winAmount: Long, multiplierLabelInt: Int = 1): Long {
+        val safeWin = winAmount.coerceAtLeast(0L)
+        database.withTransaction {
+            val current = dao.getWalletOnce() ?: WalletEntity()
+            dao.upsertWallet(
+                current.copy(
+                    winBalance = current.winBalance + safeWin,
+                    totalSpins = current.totalSpins + 1,
+                    highestWin = maxOf(current.highestWin, safeWin),
+                )
+            )
+            dao.insertHistory(
+                SpinRecordEntity(
+                    type = TransactionType.SPIN.name,
+                    betAmount = betAmount.coerceAtLeast(0L),
+                    multiplier = multiplierLabelInt.coerceAtLeast(1),
+                    resultAmount = safeWin,
+                )
+            )
+        }
+        return safeWin
+    }
+
+    suspend fun refundGameBet(betAmount: Long) {
+        if (betAmount <= 0L) return
+        database.withTransaction {
+            val current = dao.getWalletOnce() ?: WalletEntity()
+            dao.upsertWallet(
+                current.copy(currentBalance = current.currentBalance + betAmount)
+            )
+        }
     }
 
     suspend fun addMoneyToCurrent(amount: Long): Boolean {

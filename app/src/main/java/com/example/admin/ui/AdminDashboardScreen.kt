@@ -21,14 +21,20 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AddCard
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Group
-import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.PendingActions
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,17 +49,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.CyanGlow
-import com.example.ui.theme.EmeraldAccent
-import com.example.ui.theme.GoldBright
-import com.example.ui.theme.GoldPrimary
-import com.example.ui.theme.RoyalPurpleBright
-import com.example.ui.theme.SapphireAccent
-import com.example.ui.theme.SurfaceBorder
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.SurfaceCardElevated
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 import com.example.ui.util.CurrencyFormatter
 
 private data class DashboardMetric(
@@ -61,6 +56,7 @@ private data class DashboardMetric(
     val value: String,
     val icon: ImageVector,
     val accent: Color,
+    val softBg: Color,
     val targetSection: AdminSection,
 )
 
@@ -68,51 +64,122 @@ private data class DashboardMetric(
 fun AdminDashboardScreen(
     uiState: AdminUiState,
     onNavigate: (AdminSection) -> Unit,
+    onSignInClick: () -> Unit,
+    onRefreshClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val metrics = listOf(
         // Row 1 (3 boxes in single line)
-        DashboardMetric("Total User", uiState.totalUsers.toString(), Icons.Rounded.Group, SapphireAccent, AdminSection.ALL_USERS),
-        DashboardMetric("Total Admin", uiState.totalAdmins.toString(), Icons.Rounded.AdminPanelSettings, GoldBright, AdminSection.ALL_USERS),
-        DashboardMetric("Active User", uiState.activeUsers.toString(), Icons.Rounded.CheckCircle, EmeraldAccent, AdminSection.ALL_USERS),
+        DashboardMetric("Total User", uiState.totalUsers.toString(), Icons.Rounded.Group, AdminColors.Blue, AdminColors.BlueSoft, AdminSection.ALL_USERS),
+        DashboardMetric("Total Admin", uiState.totalAdmins.toString(), Icons.Rounded.AdminPanelSettings, AdminColors.Amber, AdminColors.AmberSoft, AdminSection.ALL_USERS),
+        DashboardMetric("Active User", uiState.activeUsers.toString(), Icons.Rounded.CheckCircle, AdminColors.Emerald, AdminColors.EmeraldSoft, AdminSection.ALL_USERS),
         // Row 2 (3 boxes in single line)
-        DashboardMetric("Total Withdrawal", CurrencyFormatter.formatRupees(uiState.totalWithdrawalAmount), Icons.Rounded.AccountBalanceWallet, GoldPrimary, AdminSection.WITHDRAWAL),
-        DashboardMetric("Withdraw Req", uiState.pendingWithdrawalRequests.toString(), Icons.Rounded.PendingActions, Color(0xFFFF7B7B), AdminSection.WITHDRAWAL),
-        DashboardMetric("Add Money Req", uiState.pendingAddMoneyRequests.toString(), Icons.Rounded.AddCard, CyanGlow, AdminSection.ADD_MONEY),
+        DashboardMetric("Total Withdrawal", CurrencyFormatter.formatRupees(uiState.totalWithdrawalAmount), Icons.Rounded.AccountBalanceWallet, AdminColors.Amber, AdminColors.AmberSoft, AdminSection.WITHDRAWAL),
+        DashboardMetric("Withdraw Req", uiState.pendingWithdrawalRequests.toString(), Icons.Rounded.PendingActions, AdminColors.Danger, AdminColors.DangerSoft, AdminSection.WITHDRAWAL),
+        DashboardMetric("Add Money Req", uiState.pendingAddMoneyRequests.toString(), Icons.Rounded.AddCard, AdminColors.Blue, AdminColors.BlueSoft, AdminSection.ADD_MONEY),
         // Row 3 (3 boxes in single line)
-        DashboardMetric("Chat Request", uiState.openChatRequests.toString(), Icons.Rounded.SupportAgent, RoyalPurpleBright, AdminSection.CONTACT_US),
-        DashboardMetric("Total Game", uiState.totalGames.toString(), Icons.Rounded.SportsEsports, SapphireAccent, AdminSection.GAMES),
-        DashboardMetric("Live Games", uiState.visibleGames.toString(), Icons.Rounded.Visibility, EmeraldAccent, AdminSection.GAMES),
+        DashboardMetric("Chat Request", uiState.openChatRequests.toString(), Icons.Rounded.SupportAgent, AdminColors.Purple, AdminColors.PurpleSoft, AdminSection.CONTACT_US),
+        DashboardMetric("Total Game", uiState.totalGames.toString(), Icons.Rounded.SportsEsports, AdminColors.Blue, AdminColors.BlueSoft, AdminSection.GAMES),
+        DashboardMetric("Live Games", uiState.visibleGames.toString(), Icons.Rounded.Visibility, AdminColors.Emerald, AdminColors.EmeraldSoft, AdminSection.GAMES),
     )
 
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Honest data-mode status pill
+        // Real-time Cloud Firestore status card (zero fake data banner)
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            color = SurfaceCard.copy(alpha = 0.92f),
-            border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f)),
+            shape = RoundedCornerShape(16.dp),
+            color = if (uiState.isCloudLive) AdminColors.EmeraldSoft else AdminColors.Surface,
+            border = BorderStroke(
+                1.dp,
+                if (uiState.isCloudLive) AdminColors.EmeraldBorder else AdminColors.AmberBorder,
+            ),
+            shadowElevation = 1.dp,
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(Icons.Rounded.Info, contentDescription = null, tint = GoldBright, modifier = Modifier.size(18.dp))
-                Text(
-                    text = if (uiState.isCloudLive) {
-                        "LIVE Cloud Firestore connected (spin-e81bc). All users, games, requests, sliders & chats update in real time."
-                    } else {
-                        "Local mode active. Register com.spinindiaspin.admin.gkgame & sign in as an /admins/{uid} user in Firebase spin-e81bc to stream live cloud data."
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary,
-                )
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(if (uiState.isCloudLive) AdminColors.Emerald else AdminColors.AmberSoft),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (uiState.isCloudLive) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                            contentDescription = "Cloud status",
+                            tint = if (uiState.isCloudLive) Color.White else AdminColors.Amber,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (uiState.isCloudLive) {
+                                "Live Cloud Firestore Connected"
+                            } else {
+                                "Waiting for Cloud Firestore"
+                            },
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = AdminColors.TextPrimary,
+                        )
+                        Text(
+                            text = when {
+                                uiState.isCloudLive -> "Streaming real-time data from spin-e81bc. Zero demo data is shown."
+                                uiState.cloudError.isNotBlank() -> uiState.cloudError
+                                else -> "Sign in as an authorized /admins/{uid} account in spin-e81bc to view live users, games, and requests."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AdminColors.TextSecondary,
+                        )
+                    }
+                }
+                if (!uiState.isCloudLive) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (uiState.isFirebaseConfigured && !uiState.isAdminSignedIn) {
+                            Button(
+                                onClick = onSignInClick,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = AdminColors.Emerald,
+                                    contentColor = Color.White,
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("admin_google_signin_button"),
+                            ) {
+                                Icon(Icons.Rounded.Login, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.size(6.dp))
+                                Text("Admin Google Sign-In", fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onRefreshClick,
+                            border = BorderStroke(1.dp, AdminColors.BorderStrong),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("admin_dash_refresh_button"),
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = AdminColors.TextPrimary, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text("Retry", color = AdminColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             }
         }
 
@@ -133,36 +200,52 @@ fun AdminDashboardScreen(
             }
         }
 
-        // Quick Actions section
         Text(
             text = "Quick Controls",
-            style = MaterialTheme.typography.titleLarge,
-            color = GoldBright,
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            color = AdminColors.TextPrimary,
         )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            QuickJumpCard("Manage Games", "${uiState.visibleGames}/${uiState.totalGames} Visible", EmeraldAccent, { onNavigate(AdminSection.GAMES) }, Modifier.weight(1f))
-            QuickJumpCard("Add Money", "${uiState.pendingAddMoneyRequests} Pending", CyanGlow, { onNavigate(AdminSection.ADD_MONEY) }, Modifier.weight(1f))
+            QuickJumpCard("Manage Games", "${uiState.visibleGames}/${uiState.totalGames} Visible", AdminColors.Emerald, AdminColors.EmeraldBorder, { onNavigate(AdminSection.GAMES) }, Modifier.weight(1f))
+            QuickJumpCard("Add Money", "${uiState.pendingAddMoneyRequests} Pending", AdminColors.Blue, AdminColors.BlueBorder, { onNavigate(AdminSection.ADD_MONEY) }, Modifier.weight(1f))
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            QuickJumpCard("Withdrawals", "${uiState.pendingWithdrawalRequests} Pending", GoldPrimary, { onNavigate(AdminSection.WITHDRAWAL) }, Modifier.weight(1f))
-            QuickJumpCard("Promo Codes", "${uiState.promos.count { it.isActive }} Active", RoyalPurpleBright, { onNavigate(AdminSection.ADD_PROMO_CODE) }, Modifier.weight(1f))
+            QuickJumpCard("Withdrawals", "${uiState.pendingWithdrawalRequests} Pending", AdminColors.Amber, AdminColors.AmberBorder, { onNavigate(AdminSection.WITHDRAWAL) }, Modifier.weight(1f))
+            QuickJumpCard("Promo Codes", "${uiState.promos.count { it.isActive }} Active", AdminColors.Purple, AdminColors.PurpleBorder, { onNavigate(AdminSection.ADD_PROMO_CODE) }, Modifier.weight(1f))
         }
 
-        // Pending Requests Snapshot
         val pending = uiState.requests.filter { it.status == "PENDING" }.take(4)
-        if (pending.isNotEmpty()) {
-            Text(
-                text = "Pending Requests",
-                style = MaterialTheme.typography.titleLarge,
-                color = GoldBright,
-            )
+        Text(
+            text = "Pending Requests",
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            color = AdminColors.TextPrimary,
+        )
+        if (pending.isEmpty()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = AdminColors.Surface,
+                border = BorderStroke(1.dp, AdminColors.Border),
+            ) {
+                Text(
+                    text = if (uiState.isCloudLive) {
+                        "No pending wallet requests in Firestore right now."
+                    } else {
+                        "Connect Firebase Firestore to view real-time player requests."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AdminColors.TextMuted,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+        } else {
             pending.forEach { req ->
                 Surface(
                     modifier = Modifier
@@ -171,8 +254,9 @@ fun AdminDashboardScreen(
                             onNavigate(if (req.type == "ADD_MONEY") AdminSection.ADD_MONEY else AdminSection.WITHDRAWAL)
                         },
                     shape = RoundedCornerShape(14.dp),
-                    color = SurfaceCardElevated,
-                    border = BorderStroke(1.dp, SurfaceBorder),
+                    color = AdminColors.Surface,
+                    border = BorderStroke(1.dp, AdminColors.Border),
+                    shadowElevation = 1.dp,
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
@@ -180,17 +264,17 @@ fun AdminDashboardScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column {
-                            Text(req.userName, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                            Text(req.userName, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = AdminColors.TextPrimary)
                             Text(
                                 text = if (req.type == "ADD_MONEY") "Add Money Request" else "Withdrawal Request",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (req.type == "ADD_MONEY") CyanGlow else Color(0xFFFF8A80),
+                                color = if (req.type == "ADD_MONEY") AdminColors.Blue else AdminColors.Danger,
                             )
                         }
                         Text(
                             text = CurrencyFormatter.formatRupees(req.amount),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, fontFeatureSettings = "tnum"),
-                            color = GoldBright,
+                            color = AdminColors.Amber,
                         )
                     }
                 }
@@ -210,33 +294,32 @@ private fun DashboardStatCard(
 ) {
     Surface(
         modifier = modifier
-            .height(104.dp)
+            .height(106.dp)
             .testTag(testTag)
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
-        color = SurfaceCard,
-        border = BorderStroke(1.3.dp, metric.accent.copy(alpha = 0.55f)),
-        tonalElevation = 4.dp,
+        color = AdminColors.Surface,
+        border = BorderStroke(1.dp, AdminColors.Border),
+        shadowElevation = 2.dp,
     ) {
         Column(
-            modifier = Modifier
-                .padding(horizontal = 6.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Box(
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
-                    .background(metric.accent.copy(alpha = 0.16f)),
+                    .background(metric.softBg),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = metric.icon,
                     contentDescription = metric.title,
                     tint = metric.accent,
-                    modifier = Modifier.size(17.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
             Text(
@@ -246,7 +329,7 @@ private fun DashboardStatCard(
                     fontSize = 15.sp,
                     fontFeatureSettings = "tnum",
                 ),
-                color = TextPrimary,
+                color = AdminColors.TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -257,7 +340,7 @@ private fun DashboardStatCard(
                     lineHeight = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                 ),
-                color = TextSecondary,
+                color = AdminColors.TextSecondary,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -271,6 +354,7 @@ private fun QuickJumpCard(
     title: String,
     subtitle: String,
     accent: Color,
+    border: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -279,15 +363,16 @@ private fun QuickJumpCard(
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
-        color = SurfaceCardElevated,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+        color = AdminColors.Surface,
+        border = BorderStroke(1.dp, border),
+        shadowElevation = 1.dp,
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = TextPrimary, maxLines = 1)
-            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = accent, maxLines = 1)
+            Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = AdminColors.TextPrimary, maxLines = 1)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = accent, maxLines = 1)
         }
     }
 }

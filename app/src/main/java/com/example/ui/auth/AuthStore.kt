@@ -43,7 +43,6 @@ class AuthStore(context: Context) {
         mobile: String,
         email: String,
         password: String,
-        confirmPassword: String,
     ): AuthResult {
         val cleanName = name.trim()
         val cleanMobile = mobile.filter { it.isDigit() }
@@ -54,18 +53,6 @@ class AuthStore(context: Context) {
             cleanMobile.length != 10 -> return AuthResult.Error("Enter a valid 10-digit mobile number")
             !cleanEmail.contains("@") || !cleanEmail.contains(".") -> return AuthResult.Error("Enter a valid Gmail address")
             password.length < 6 -> return AuthResult.Error("Password must be at least 6 characters")
-            password != confirmPassword -> return AuthResult.Error("Passwords do not match")
-        }
-
-        val users = readUsersArray()
-        for (i in 0 until users.length()) {
-            val existing = users.getJSONObject(i)
-            if (existing.optString("mobile") == cleanMobile) {
-                return AuthResult.Error("Mobile number already registered. Please Login.")
-            }
-            if (existing.optString("email").equals(cleanEmail, ignoreCase = true)) {
-                return AuthResult.Error("Gmail already registered. Please Login.")
-            }
         }
 
         val saltBytes = ByteArray(16)
@@ -73,7 +60,17 @@ class AuthStore(context: Context) {
         val salt = Base64.encodeToString(saltBytes, Base64.NO_WRAP)
         val hash = hashPassword(password, salt)
 
-        users.put(
+        val existingUsers = readUsersArray()
+        val updatedUsers = JSONArray()
+        for (i in 0 until existingUsers.length()) {
+            val obj = existingUsers.getJSONObject(i)
+            val sameMobile = obj.optString("mobile") == cleanMobile
+            val sameEmail = obj.optString("email").equals(cleanEmail, ignoreCase = true)
+            if (!sameMobile && !sameEmail) {
+                updatedUsers.put(obj)
+            }
+        }
+        updatedUsers.put(
             JSONObject().apply {
                 put("name", cleanName)
                 put("mobile", cleanMobile)
@@ -85,7 +82,7 @@ class AuthStore(context: Context) {
 
         val user = AuthUser(cleanName, cleanMobile, cleanEmail)
         prefs.edit()
-            .putString(KEY_USERS_JSON, users.toString())
+            .putString(KEY_USERS_JSON, updatedUsers.toString())
             .putBoolean(KEY_LOGGED_IN, true)
             .putString(KEY_ACTIVE_NAME, user.name)
             .putString(KEY_ACTIVE_MOBILE, user.mobile)

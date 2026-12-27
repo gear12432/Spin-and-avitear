@@ -116,4 +116,29 @@ interface AdminDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertConfig(config: AdminConfigEntity)
+
+    // Purge any legacy cached demo records
+    @Query("DELETE FROM admin_users")
+    suspend fun clearUsers()
+
+    @Query("DELETE FROM admin_games")
+    suspend fun clearGames()
+
+    @Query("DELETE FROM admin_requests")
+    suspend fun clearRequests()
+
+    @Query("DELETE FROM admin_sliders")
+    suspend fun clearSliders()
+
+    @Query("DELETE FROM admin_chats")
+    suspend fun clearChats()
+
+    @Query("DELETE FROM admin_promos")
+    suspend fun clearPromos()
+
+    @Query("DELETE FROM admin_vip_tiers")
+    suspend fun clearVipTiers()
+
+    @Query("DELETE FROM admin_config")
+    suspend fun clearConfig()
 }

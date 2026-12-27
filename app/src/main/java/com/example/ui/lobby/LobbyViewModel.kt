@@ -198,25 +198,60 @@ class LobbyViewModel : ViewModel() {
         }
     }
 
-    private val baseGames: List<LobbyGame> = LobbyUiState().games
+    fun setGamesLoading() {
+        _uiState.update { it.copy(gamesLoading = true, gamesError = "") }
+    }
 
-    fun applyRemoteGameVisibility(remoteGames: Map<String, Boolean>) {
-        if (remoteGames.isEmpty()) return
-        val normalized = buildMap {
-            remoteGames.forEach { (rawId, visible) ->
-                val canonicalId = when (rawId) {
-                    "teen_patti_game" -> "teen_patti"
-                    "slots_777_game" -> "slots_777"
-                    "aviator_game" -> "aviator"
-                    else -> rawId
-                }
-                put(canonicalId, visible)
+    fun setGamesError(message: String) {
+        _uiState.update {
+            it.copy(
+                gamesLoading = false,
+                gamesError = message,
+            )
+        }
+    }
+
+    fun applyRemoteGameConfigs(remoteGames: List<com.example.firebase.FsGameConfig>) {
+        val currentFavorites = _uiState.value.games
+            .filter { it.isFavorite }
+            .map { it.id }
+            .toSet()
+
+        val liveGames = remoteGames
+            .mapNotNull { fs ->
+                val canonical = com.example.firebase.GameImageCodec.canonicalGameId(fs.id.trim())
+                if (canonical.isBlank() || !fs.visible) return@mapNotNull null
+                LobbyGame(
+                    id = canonical,
+                    title = fs.title.trim().ifBlank { "Game" },
+                    category = mapCategory(fs.category),
+                    maxMultiplier = fs.maxMultiplier.trim().ifBlank { "100x" },
+                    subtitle = fs.notice.trim().ifBlank { "Live game managed by Admin" },
+                    imageRes = com.example.firebase.GameImageCodec.defaultDrawableForGame(canonical, fs.title),
+                    imageUrl = fs.imageUrl.trim(),
+                    isHot = true,
+                    isFavorite = canonical in currentFavorites,
+                    isDownloaded = true,
+                    launchesLuckyWheel = (canonical == "spin_game"),
+                )
             }
-        }
+            .sortedBy { it.title.lowercase() }
+
         _uiState.update { state ->
-            val filtered = baseGames.filter { game -> normalized[game.id] ?: true }
-            state.copy(games = filtered.ifEmpty { baseGames })
+            state.copy(
+                games = liveGames,
+                gamesLoading = false,
+                gamesError = "",
+            )
         }
+    }
+
+    private fun mapCategory(rawCategory: String): LobbyCategory = when (rawCategory.trim().lowercase()) {
+        "slots", "777 slots" -> LobbyCategory.SLOTS
+        "fish", "fish hunt", "lotus" -> LobbyCategory.FISH
+        "crash", "rocket", "sky" -> LobbyCategory.ROCKET
+        "favorites" -> LobbyCategory.FAVORITES
+        else -> LobbyCategory.CASINO
     }
 
     fun emitMessage(text: String) {

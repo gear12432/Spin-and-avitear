@@ -2,6 +2,7 @@ package com.example.admin.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -42,30 +44,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.admin.data.AdminConfigEntity
 import com.example.admin.data.AdminPromoEntity
 import com.example.admin.data.AdminVipEntity
-import com.example.ui.theme.CoralError
-import com.example.ui.theme.CyanGlow
-import com.example.ui.theme.EmeraldAccent
-import com.example.ui.theme.GoldBright
-import com.example.ui.theme.GoldPrimary
-import com.example.ui.theme.MidnightBgBottom
-import com.example.ui.theme.SurfaceBorder
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.SurfaceCardElevated
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 import com.example.ui.util.CurrencyFormatter
 
 @Composable
 fun AdminAppSettingScreen(
     config: AdminConfigEntity,
+    isCloudLive: Boolean,
+    isFirebaseConfigured: Boolean,
     onSaveConfig: (AdminConfigEntity, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -83,8 +77,9 @@ fun AdminAppSettingScreen(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
-            color = SurfaceCardElevated,
-            border = BorderStroke(1.dp, if (maintenance) CoralError.copy(alpha = 0.6f) else EmeraldAccent.copy(alpha = 0.45f)),
+            color = AdminColors.Surface,
+            border = BorderStroke(1.dp, if (maintenance) AdminColors.DangerBorder else AdminColors.EmeraldBorder),
+            shadowElevation = 1.dp,
         ) {
             Row(
                 modifier = Modifier.padding(14.dp),
@@ -92,11 +87,11 @@ fun AdminAppSettingScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Maintenance Mode", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = TextPrimary)
+                    Text("Maintenance Mode", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = AdminColors.TextPrimary)
                     Text(
                         text = if (maintenance) "Users see maintenance notice" else "App is open for all players",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (maintenance) CoralError else EmeraldAccent,
+                        color = if (maintenance) AdminColors.Danger else AdminColors.Emerald,
                     )
                 }
                 Switch(
@@ -111,14 +106,15 @@ fun AdminAppSettingScreen(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
-            color = SurfaceCardElevated,
-            border = BorderStroke(1.dp, SurfaceBorder),
+            color = AdminColors.Surface,
+            border = BorderStroke(1.dp, AdminColors.Border),
+            shadowElevation = 2.dp,
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Wallet & Bonus Rules", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = GoldBright)
+                Text("Wallet & Bonus Rules", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = AdminColors.TextPrimary)
                 OutlinedTextField(
                     value = signupBonus,
                     onValueChange = { signupBonus = it.filter { ch -> ch.isDigit() } },
@@ -156,10 +152,10 @@ fun AdminAppSettingScreen(
                                 minDeposit = minDeposit.toLongOrNull() ?: config.minDeposit,
                                 minWithdrawal = minWithdrawal.toLongOrNull() ?: config.minWithdrawal,
                             ),
-                            "App settings saved",
+                            "App settings saved to Firestore",
                         )
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = MidnightBgBottom),
+                    colors = ButtonDefaults.buttonColors(containerColor = AdminColors.Emerald, contentColor = Color.White),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -168,30 +164,42 @@ fun AdminAppSettingScreen(
                 ) {
                     Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.size(6.dp))
-                    Text("Save App Settings", fontWeight = FontWeight.Black)
+                    Text("Save App Settings", fontWeight = FontWeight.Bold)
                 }
             }
         }
 
-        // Honest Firebase / local DB status card
+        // Honest Firebase Firestore mode status card
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
-            color = SurfaceCard,
-            border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f)),
+            color = if (isCloudLive) AdminColors.EmeraldSoft else AdminColors.AmberSoft,
+            border = BorderStroke(1.dp, if (isCloudLive) AdminColors.EmeraldBorder else AdminColors.AmberBorder),
         ) {
             Row(
                 modifier = Modifier.padding(14.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.Top,
             ) {
-                Icon(Icons.Rounded.CloudOff, contentDescription = "Local mode", tint = GoldBright)
+                Icon(
+                    imageVector = if (isCloudLive) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                    contentDescription = "Database mode",
+                    tint = if (isCloudLive) AdminColors.Emerald else AdminColors.Amber,
+                )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Database Mode: Local Room DB", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = GoldBright)
                     Text(
-                        text = "User app (com.spinindiaspin.gkgame) is connected to Firebase project spin-e81bc. This Admin module currently uses local Room DB; add com.spinindiaspin.admin.gkgame in Firebase Console (spin-e81bc) to enable cloud Firestore sync for the standalone Admin APK.",
+                        text = if (isCloudLive) "Database: Cloud Firestore Live" else "Database: Cloud Firestore (Not Connected)",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = AdminColors.TextPrimary,
+                    )
+                    Text(
+                        text = when {
+                            isCloudLive -> "Zero demo data is stored locally. Every update streams directly to and from Firebase project spin-e81bc."
+                            isFirebaseConfigured -> "Sign in with Google using an account listed inside /admins/{uid} in Firebase project spin-e81bc."
+                            else -> "To stream live data inside the standalone Admin APK, register package com.spinindiaspin.admin.gkgame inside Firebase project spin-e81bc and sign in as an /admins/{uid} user."
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
+                        color = AdminColors.TextSecondary,
                     )
                 }
             }
@@ -220,14 +228,15 @@ fun AdminAppUpdateScreen(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
-            color = SurfaceCardElevated,
-            border = BorderStroke(1.dp, SurfaceBorder),
+            color = AdminColors.Surface,
+            border = BorderStroke(1.dp, AdminColors.Border),
+            shadowElevation = 2.dp,
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Release Configuration", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = GoldBright)
+                Text("Release Configuration", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = AdminColors.TextPrimary)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = versionCode,
@@ -254,8 +263,8 @@ fun AdminAppUpdateScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Force Update", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                        Text("Block older versions until updated", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                        Text("Force Update", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = AdminColors.TextPrimary)
+                        Text("Block older versions until updated", style = MaterialTheme.typography.labelSmall, color = AdminColors.TextSecondary)
                     }
                     Switch(checked = forceUpdate, onCheckedChange = { forceUpdate = it }, colors = adminSwitchColors())
                 }
@@ -287,10 +296,10 @@ fun AdminAppUpdateScreen(
                                 updateUrl = updateUrl.trim(),
                                 updateNotes = updateNotes.trim(),
                             ),
-                            "App update config saved",
+                            "App update config saved to Firestore",
                         )
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = MidnightBgBottom),
+                    colors = ButtonDefaults.buttonColors(containerColor = AdminColors.Emerald, contentColor = Color.White),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -299,7 +308,7 @@ fun AdminAppUpdateScreen(
                 ) {
                     Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.size(6.dp))
-                    Text("Save Update Config", fontWeight = FontWeight.Black)
+                    Text("Save Update Config", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -319,40 +328,49 @@ fun AdminVipScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Text("VIP Tiers & Daily Bonus", style = MaterialTheme.typography.titleLarge, color = GoldBright)
+            Text("VIP Tiers & Daily Bonus", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = AdminColors.TextPrimary)
         }
-        items(tiers, key = { it.level }) { tier ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = SurfaceCardElevated,
-                border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f)),
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+        if (tiers.isEmpty()) {
+            item {
+                Surface(shape = RoundedCornerShape(16.dp), color = AdminColors.Surface, border = BorderStroke(1.dp, AdminColors.Border), modifier = Modifier.fillMaxWidth()) {
+                    Text("No VIP tiers in Firestore yet.", color = AdminColors.TextMuted, modifier = Modifier.padding(18.dp))
+                }
+            }
+        } else {
+            items(tiers, key = { it.level }) { tier ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = AdminColors.Surface,
+                    border = BorderStroke(1.dp, AdminColors.Border),
+                    shadowElevation = 1.dp,
                 ) {
-                    Icon(Icons.Rounded.WorkspacePremium, contentDescription = tier.title, tint = GoldBright, modifier = Modifier.size(28.dp))
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("VIP ${tier.level} • ${tier.title}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = TextPrimary)
-                        Text(
-                            text = "Min Points: ${tier.minPoints}  |  Daily Bonus: ${CurrencyFormatter.formatRupees(tier.dailyBonus)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary,
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = { editingTier = tier },
-                        border = BorderStroke(1.dp, CyanGlow.copy(alpha = 0.6f)),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("edit_vip_${tier.level}"),
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Icon(Icons.Rounded.Edit, contentDescription = null, tint = CyanGlow, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.size(4.dp))
-                        Text("Edit", color = CyanGlow)
+                        Icon(Icons.Rounded.WorkspacePremium, contentDescription = tier.title, tint = AdminColors.Amber, modifier = Modifier.size(28.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("VIP ${tier.level} • ${tier.title}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = AdminColors.TextPrimary)
+                            Text(
+                                text = "Min Points: ${tier.minPoints}  |  Daily Bonus: ${CurrencyFormatter.formatRupees(tier.dailyBonus)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AdminColors.TextSecondary,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { editingTier = tier },
+                            border = BorderStroke(1.dp, AdminColors.BlueBorder),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("edit_vip_${tier.level}"),
+                        ) {
+                            Icon(Icons.Rounded.Edit, contentDescription = null, tint = AdminColors.Blue, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text("Edit", color = AdminColors.Blue, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -365,8 +383,8 @@ fun AdminVipScreen(
         var dailyBonus by remember { mutableStateOf(tier.dailyBonus.toString()) }
         AlertDialog(
             onDismissRequest = { editingTier = null },
-            containerColor = SurfaceCard,
-            title = { Text("Edit VIP ${tier.level}", color = GoldBright, fontWeight = FontWeight.Bold) },
+            containerColor = AdminColors.Surface,
+            title = { Text("Edit VIP ${tier.level}", color = AdminColors.TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
@@ -398,11 +416,11 @@ fun AdminVipScreen(
                         )
                         editingTier = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = MidnightBgBottom),
-                ) { Text("Save", fontWeight = FontWeight.Black) }
+                    colors = ButtonDefaults.buttonColors(containerColor = AdminColors.Emerald, contentColor = Color.White),
+                ) { Text("Save", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { editingTier = null }) { Text("Cancel", color = TextSecondary) }
+                TextButton(onClick = { editingTier = null }) { Text("Cancel", color = AdminColors.TextSecondary) }
             },
         )
     }
@@ -428,12 +446,12 @@ fun AdminPromoCodeScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column {
-                Text("Promo Codes", style = MaterialTheme.typography.titleLarge, color = GoldBright)
-                Text("${promos.count { it.isActive }} active codes", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                Text("Promo Codes", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = AdminColors.TextPrimary)
+                Text("${promos.count { it.isActive }} active codes", style = MaterialTheme.typography.labelSmall, color = AdminColors.TextSecondary)
             }
             Button(
                 onClick = { showAddDialog = true },
-                colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = MidnightBgBottom),
+                colors = ButtonDefaults.buttonColors(containerColor = AdminColors.Emerald, contentColor = Color.White),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .height(48.dp)
@@ -441,43 +459,52 @@ fun AdminPromoCodeScreen(
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.size(4.dp))
-                Text("New Code", fontWeight = FontWeight.Black)
+                Text("New Code", fontWeight = FontWeight.Bold)
             }
         }
 
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f),
-        ) {
-            items(promos, key = { it.id }) { promo ->
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = SurfaceCardElevated,
-                    border = BorderStroke(1.dp, if (promo.isActive) EmeraldAccent.copy(alpha = 0.5f) else SurfaceBorder),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        if (promos.isEmpty()) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Surface(shape = RoundedCornerShape(16.dp), color = AdminColors.Surface, border = BorderStroke(1.dp, AdminColors.Border)) {
+                    Text("No promo codes in Firestore yet. Create one using the button above.", color = AdminColors.TextMuted, textAlign = TextAlign.Center, modifier = Modifier.padding(20.dp))
+                }
+            }
+        } else {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                items(promos, key = { it.id }) { promo ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = AdminColors.Surface,
+                        border = BorderStroke(1.dp, if (promo.isActive) AdminColors.EmeraldBorder else AdminColors.Border),
+                        shadowElevation = 1.dp,
                     ) {
-                        Icon(Icons.Rounded.LocalOffer, contentDescription = promo.code, tint = if (promo.isActive) GoldBright else TextMuted)
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(promo.code, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = TextPrimary)
-                            Text(
-                                text = "Bonus: ${CurrencyFormatter.formatRupees(promo.bonusAmount)}  •  Used ${promo.usedCount}/${promo.usageLimit}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary,
-                            )
-                        }
-                        Switch(checked = promo.isActive, onCheckedChange = { onTogglePromo(promo) }, colors = adminSwitchColors())
-                        IconButton(onClick = { onDeletePromo(promo) }, modifier = Modifier.testTag("delete_promo_${promo.id}")) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Delete promo", tint = CoralError)
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.LocalOffer, contentDescription = promo.code, tint = if (promo.isActive) AdminColors.Amber else AdminColors.TextMuted)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(promo.code, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = AdminColors.TextPrimary)
+                                Text(
+                                    text = "Bonus: ${CurrencyFormatter.formatRupees(promo.bonusAmount)}  •  Used ${promo.usedCount}/${promo.usageLimit}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AdminColors.TextSecondary,
+                                )
+                            }
+                            Switch(checked = promo.isActive, onCheckedChange = { onTogglePromo(promo) }, colors = adminSwitchColors())
+                            IconButton(onClick = { onDeletePromo(promo) }, modifier = Modifier.testTag("delete_promo_${promo.id}")) {
+                                Icon(Icons.Rounded.Delete, contentDescription = "Delete promo", tint = AdminColors.Danger)
+                            }
                         }
                     }
                 }
+                item { Spacer(modifier = Modifier.height(12.dp)) }
             }
-            item { Spacer(modifier = Modifier.height(12.dp)) }
         }
     }
 
@@ -487,8 +514,8 @@ fun AdminPromoCodeScreen(
         var limit by remember { mutableStateOf("100") }
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
-            containerColor = SurfaceCard,
-            title = { Text("Create Promo Code", color = GoldBright, fontWeight = FontWeight.Bold) },
+            containerColor = AdminColors.Surface,
+            title = { Text("Create Promo Code", color = AdminColors.TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(value = code, onValueChange = { code = it.uppercase() }, label = { Text("Code (e.g. SPIN500)") }, singleLine = true, colors = adminTextFieldColors())
@@ -518,11 +545,11 @@ fun AdminPromoCodeScreen(
                             showAddDialog = false
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = MidnightBgBottom),
-                ) { Text("Create", fontWeight = FontWeight.Black) }
+                    colors = ButtonDefaults.buttonColors(containerColor = AdminColors.Emerald, contentColor = Color.White),
+                ) { Text("Create", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text("Cancel", color = TextSecondary) }
+                TextButton(onClick = { showAddDialog = false }) { Text("Cancel", color = AdminColors.TextSecondary) }
             },
         )
     }

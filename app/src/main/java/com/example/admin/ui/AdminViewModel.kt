@@ -13,11 +13,18 @@ import com.example.admin.data.AdminSliderEntity
 import com.example.admin.data.AdminUserEntity
 import com.example.admin.data.AdminVipEntity
 import com.example.firebase.FsAppConfig
+import com.example.firebase.FsAviatorActiveBet
+import com.example.firebase.FsAviatorControl
+import com.example.firebase.FsAviatorLiveState
 import com.example.firebase.FsGameConfig
+import com.example.firebase.FsGameHistory
+import com.example.firebase.FsSupportChat
 import com.example.firebase.Spin567FirestoreRepository
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -30,16 +37,36 @@ import kotlinx.coroutines.launch
 
 data class AdminUiState(
     val isLoading: Boolean = true,
+    val isFirebaseConfigured: Boolean = false,
+    val isAdminSignedIn: Boolean = false,
+    val adminEmail: String = "",
     val isCloudLive: Boolean = false,
+    val cloudError: String = "",
     val selectedSection: AdminSection = AdminSection.DASHBOARD,
     val users: List<AdminUserEntity> = emptyList(),
     val games: List<AdminGameEntity> = emptyList(),
+    val gameImageUrls: Map<String, String> = emptyMap(),
     val requests: List<AdminRequestEntity> = emptyList(),
     val sliders: List<AdminSliderEntity> = emptyList(),
+    val sliderImageUrls: Map<Long, String> = emptyMap(),
     val chats: List<AdminChatEntity> = emptyList(),
     val promos: List<AdminPromoEntity> = emptyList(),
     val vipTiers: List<AdminVipEntity> = emptyList(),
-    val config: AdminConfigEntity = AdminConfigEntity(),
+    val config: AdminConfigEntity = AdminConfigEntity(
+        supportPhone = "",
+        supportEmail = "",
+        supportTelegram = "",
+        updateUrl = "",
+        updateNotes = "",
+    ),
+    val selectedUserDetail: AdminUserEntity? = null,
+    val selectedUserDocId: String = "",
+    val selectedUserWinBalance: Long = 0L,
+    val selectedUserGameHistory: List<FsGameHistory> = emptyList(),
+    val selectedUserChats: List<FsSupportChat> = emptyList(),
+    val aviatorControl: FsAviatorControl = FsAviatorControl(),
+    val aviatorLiveState: FsAviatorLiveState? = null,
+    val aviatorActiveBets: List<FsAviatorActiveBet> = emptyList(),
 ) {
     val totalUsers: Int get() = users.count { it.role == "USER" }
     val totalAdmins: Int get() = users.count { it.role == "ADMIN" }
@@ -55,88 +82,173 @@ data class AdminUiState(
     val visibleGames: Int get() = games.count { it.isVisible }
 }
 
+/**
+ * Pure real-time Cloud Firestore Admin ViewModel.
+ * Zero demo data — every collection (users, games, requests, sliders, chats, promos, vip_tiers, app_config)
+ * streams live from Firebase Firestore when connected and authenticated as an admin.
+ */
 class AdminViewModel(
     private val repository: AdminRepository,
     private val firestoreRepository: Spin567FirestoreRepository? = null,
 ) : ViewModel() {
 
     private val _selectedSection = MutableStateFlow(AdminSection.DASHBOARD)
-    private val _uiState = MutableStateFlow(AdminUiState())
+    private val _uiState = MutableStateFlow(
+        AdminUiState(isFirebaseConfigured = firestoreRepository != null),
+    )
     val uiState: StateFlow<AdminUiState> = _uiState.asStateFlow()
 
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 6)
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     private val _cloudLive = MutableStateFlow(false)
-    private val _cloudUsers = MutableStateFlow<List<AdminUserEntity>?>(null)
-    private val _cloudGames = MutableStateFlow<List<AdminGameEntity>?>(null)
-    private val _cloudRequests = MutableStateFlow<List<AdminRequestEntity>?>(null)
-    private val _cloudSliders = MutableStateFlow<List<AdminSliderEntity>?>(null)
-    private val _cloudChats = MutableStateFlow<List<AdminChatEntity>?>(null)
-    private val _cloudPromos = MutableStateFlow<List<AdminPromoEntity>?>(null)
-    private val _cloudVips = MutableStateFlow<List<AdminVipEntity>?>(null)
-    private val _cloudConfig = MutableStateFlow<AdminConfigEntity?>(null)
+    private val _cloudError = MutableStateFlow("")
+    private val _isAdminSignedIn = MutableStateFlow(false)
+    private val _adminEmail = MutableStateFlow("")
+
+    private val _cloudUsers = MutableStateFlow<List<AdminUserEntity>>(emptyList())
+    private val _cloudGames = MutableStateFlow<List<AdminGameEntity>>(emptyList())
+    private val _cloudGameImages = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val _cloudRequests = MutableStateFlow<List<AdminRequestEntity>>(emptyList())
+    private val _cloudSliders = MutableStateFlow<List<AdminSliderEntity>>(emptyList())
+    private val _cloudSliderImages = MutableStateFlow<Map<Long, String>>(emptyMap())
+    private val _cloudChats = MutableStateFlow<List<AdminChatEntity>>(emptyList())
+    private val _cloudPromos = MutableStateFlow<List<AdminPromoEntity>>(emptyList())
+    private val _cloudVips = MutableStateFlow<List<AdminVipEntity>>(emptyList())
+    private val _cloudConfig = MutableStateFlow(
+        AdminConfigEntity(
+            supportPhone = "",
+            supportEmail = "",
+            supportTelegram = "",
+            updateUrl = "",
+            updateNotes = "",
+        ),
+    )
 
     private val userDocIds = mutableMapOf<Long, String>()
+    private val userWinBalancesByDocId = mutableMapOf<String, Long>()
     private val requestDocIds = mutableMapOf<Long, String>()
     private val sliderDocIds = mutableMapOf<Long, String>()
     private val chatDocIds = mutableMapOf<Long, String>()
     private val promoDocIds = mutableMapOf<Long, String>()
 
+    private val _selectedUserDocId = MutableStateFlow("")
+    private val _selectedUserGameHistory = MutableStateFlow<List<FsGameHistory>>(emptyList())
+    private val _selectedUserChats = MutableStateFlow<List<FsSupportChat>>(emptyList())
+    private val _aviatorControl = MutableStateFlow(FsAviatorControl())
+    private val _aviatorLiveState = MutableStateFlow<FsAviatorLiveState?>(null)
+    private val _aviatorActiveBets = MutableStateFlow<List<FsAviatorActiveBet>>(emptyList())
+
+    private var syncJob: Job? = null
+    private var userDetailJob: Job? = null
+    private var authListener: FirebaseAuth.AuthStateListener? = null
+
     init {
+        // Purge any leftover Room demo rows from earlier installs immediately
         viewModelScope.launch {
-            repository.ensureSeeded()
+            runCatching { repository.clearAllLegacyDemoData() }
         }
-        startFirestoreRealtimeSync()
+
+        // Listen to Firebase Auth state dynamically if Firebase is configured
+        if (firestoreRepository != null) {
+            runCatching {
+                val auth = Firebase.auth
+                val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+                    val user = firebaseAuth.currentUser
+                    _isAdminSignedIn.value = user != null
+                    _adminEmail.value = user?.email.orEmpty()
+                    if (user != null) {
+                        startFirestoreRealtimeSync()
+                    } else {
+                        stopFirestoreRealtimeSyncAndClear()
+                        _cloudError.value = "Sign in with Google using an authorized /admins/{uid} account to load real-time Firestore data."
+                    }
+                }
+                authListener = listener
+                auth.addAuthStateListener(listener)
+            }.onFailure { err ->
+                _cloudError.value = err.localizedMessage ?: "Firebase Auth unavailable in this build."
+            }
+        } else {
+            _cloudError.value = "Firebase config missing for this Admin package. Register com.spinindiaspin.admin.gkgame in Firebase project spin-e81bc to stream real-time data."
+        }
+
         viewModelScope.launch {
-            val localCoreFlow = combine(
-                repository.usersFlow,
-                repository.gamesFlow,
-                repository.requestsFlow,
-                repository.slidersFlow,
-            ) { users, games, requests, sliders ->
-                Quad(users, games, requests, sliders)
-            }
-            val localMetaFlow = combine(
-                repository.chatsFlow,
-                repository.promosFlow,
-                repository.vipTiersFlow,
-                repository.configFlow,
-                _selectedSection,
-            ) { chats, promos, vips, config, section ->
-                Quint(chats, promos, vips, config, section)
-            }
-            val cloudCoreFlow = combine(
+            val coreFlow = combine(
                 _cloudUsers,
                 _cloudGames,
+                _cloudGameImages,
                 _cloudRequests,
                 _cloudSliders,
-            ) { users, games, requests, sliders ->
-                Quad(users, games, requests, sliders)
+            ) { users, games, images, requests, sliders ->
+                CoreData(users, games, images, requests, sliders)
             }
-            val cloudMetaFlow = combine(
+            val metaFlow = combine(
                 _cloudChats,
                 _cloudPromos,
                 _cloudVips,
                 _cloudConfig,
-                _cloudLive,
-            ) { chats, promos, vips, config, live ->
-                Quint(chats, promos, vips, config, live)
+                _selectedSection,
+            ) { chats, promos, vips, config, section ->
+                MetaData(chats, promos, vips, config, section)
             }
-            combine(localCoreFlow, localMetaFlow, cloudCoreFlow, cloudMetaFlow) { localCore, localMeta, cloudCore, cloudMeta ->
-                val isLive = cloudMeta.e
+            val statusFlow = combine(
+                _cloudLive,
+                _cloudError,
+                _isAdminSignedIn,
+                _adminEmail,
+                _cloudSliderImages,
+            ) { live, error, signedIn, email, sliderImages ->
+                StatusData(live, error, signedIn, email, sliderImages)
+            }
+
+            val userDetailFlow = combine(
+                _selectedUserDocId,
+                _selectedUserGameHistory,
+                _selectedUserChats,
+            ) { docId, history, chats ->
+                UserDetailData(docId, history, chats)
+            }
+
+            val aviatorFlow = combine(
+                _aviatorControl,
+                _aviatorLiveState,
+                _aviatorActiveBets,
+            ) { control, live, bets ->
+                AviatorRealtimeData(control, live, bets)
+            }
+
+            combine(coreFlow, metaFlow, statusFlow, userDetailFlow, aviatorFlow) { core, meta, status, detail, aviator ->
+                val resolvedUser = if (detail.docId.isNotBlank()) {
+                    val localId = userDocIds.entries.firstOrNull { it.value == detail.docId }?.key
+                    core.users.firstOrNull { it.id == localId }
+                } else null
                 AdminUiState(
                     isLoading = false,
-                    isCloudLive = isLive,
-                    selectedSection = localMeta.e,
-                    users = if (isLive && cloudCore.a != null) cloudCore.a else localCore.a,
-                    games = if (isLive && !cloudCore.b.isNullOrEmpty()) cloudCore.b else localCore.b,
-                    requests = if (isLive && cloudCore.c != null) cloudCore.c else localCore.c,
-                    sliders = if (isLive && cloudCore.d != null) cloudCore.d else localCore.d,
-                    chats = if (isLive && cloudMeta.a != null) cloudMeta.a else localMeta.a,
-                    promos = if (isLive && cloudMeta.b != null) cloudMeta.b else localMeta.b,
-                    vipTiers = if (isLive && !cloudMeta.c.isNullOrEmpty()) cloudMeta.c else localMeta.c,
-                    config = if (isLive && cloudMeta.d != null) cloudMeta.d else localMeta.d,
+                    isFirebaseConfigured = firestoreRepository != null,
+                    isAdminSignedIn = status.signedIn,
+                    adminEmail = status.email,
+                    isCloudLive = status.live,
+                    cloudError = status.error,
+                    selectedSection = meta.section,
+                    users = core.users,
+                    games = core.games,
+                    gameImageUrls = core.gameImages,
+                    requests = core.requests,
+                    sliders = core.sliders,
+                    sliderImageUrls = status.sliderImages,
+                    chats = meta.chats,
+                    promos = meta.promos,
+                    vipTiers = meta.vips,
+                    config = meta.config,
+                    selectedUserDetail = resolvedUser,
+                    selectedUserDocId = detail.docId,
+                    selectedUserWinBalance = userWinBalancesByDocId[detail.docId] ?: 0L,
+                    selectedUserGameHistory = detail.history,
+                    selectedUserChats = detail.chats,
+                    aviatorControl = aviator.control,
+                    aviatorLiveState = aviator.liveState,
+                    aviatorActiveBets = aviator.activeBets,
                 )
             }.collect { combined ->
                 _uiState.value = combined
@@ -144,187 +256,310 @@ class AdminViewModel(
         }
     }
 
+    override fun onCleared() {
+        authListener?.let { listener ->
+            runCatching { Firebase.auth.removeAuthStateListener(listener) }
+        }
+        super.onCleared()
+    }
+
+    private fun stopFirestoreRealtimeSyncAndClear() {
+        syncJob?.cancel()
+        syncJob = null
+        userDetailJob?.cancel()
+        userDetailJob = null
+        _cloudLive.value = false
+        userDocIds.clear()
+        userWinBalancesByDocId.clear()
+        _selectedUserDocId.value = ""
+        _selectedUserGameHistory.value = emptyList()
+        _selectedUserChats.value = emptyList()
+        requestDocIds.clear()
+        sliderDocIds.clear()
+        chatDocIds.clear()
+        promoDocIds.clear()
+        _cloudUsers.value = emptyList()
+        _cloudGames.value = emptyList()
+        _cloudGameImages.value = emptyMap()
+        _cloudRequests.value = emptyList()
+        _cloudSliders.value = emptyList()
+        _cloudSliderImages.value = emptyMap()
+        _cloudChats.value = emptyList()
+        _cloudPromos.value = emptyList()
+        _cloudVips.value = emptyList()
+        _aviatorControl.value = FsAviatorControl()
+        _aviatorLiveState.value = null
+        _aviatorActiveBets.value = emptyList()
+    }
+
     private fun startFirestoreRealtimeSync() {
         val remote = firestoreRepository ?: return
-        if (Firebase.auth.currentUser == null) return
+        val currentUser = runCatching { Firebase.auth.currentUser }.getOrNull() ?: return
 
-        viewModelScope.launch {
-            remote.seedCoreCatalogForAdmin()
-        }
+        syncJob?.cancel()
+        _cloudError.value = ""
+        _isAdminSignedIn.value = true
+        _adminEmail.value = currentUser.email.orEmpty()
 
-        viewModelScope.launch {
-            remote.observeAllUsersForAdmin()
-                .catch { e -> handleCloudStreamError(e) }
-                .collect { docs ->
-                    userDocIds.clear()
-                    _cloudUsers.value = docs.mapIndexed { idx, fs ->
-                        val localId = (idx + 1).toLong()
-                        val key = fs.userId.ifBlank { localId.toString() }
-                        userDocIds[localId] = key
-                        AdminUserEntity(
-                            id = localId,
-                            name = fs.name.ifBlank { "Player 567" },
-                            phone = fs.mobile.ifBlank { fs.email },
-                            balance = fs.currentBalance,
-                            vipLevel = fs.vipLevel,
-                            role = fs.role,
-                            isActive = fs.active,
-                            isBlocked = fs.blocked,
-                            joinedAt = fs.createdAt?.toDate()?.time ?: System.currentTimeMillis(),
-                        )
+        syncJob = viewModelScope.launch {
+            launch {
+                remote.observeAllUsersForAdmin()
+                    .catch { e -> handleCloudStreamError(e, "users") }
+                    .collect { docs ->
+                        userDocIds.clear()
+                        userWinBalancesByDocId.clear()
+                        _cloudUsers.value = docs.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                            .mapIndexed { idx, fs ->
+                                val localId = (idx + 1).toLong()
+                                val key = fs.userId.ifBlank { localId.toString() }
+                                userDocIds[localId] = key
+                                userWinBalancesByDocId[key] = fs.winBalance
+                                AdminUserEntity(
+                                    id = localId,
+                                    name = fs.name.ifBlank { "Player 567" },
+                                    phone = listOf(fs.mobile, fs.email).filter { it.isNotBlank() }.joinToString(" • "),
+                                    balance = fs.currentBalance,
+                                    vipLevel = fs.vipLevel,
+                                    role = fs.role,
+                                    isActive = fs.active,
+                                    isBlocked = fs.blocked,
+                                    joinedAt = fs.createdAt?.toDate()?.time ?: System.currentTimeMillis(),
+                                )
+                            }
+                        _cloudLive.value = true
+                        _cloudError.value = ""
                     }
-                    _cloudLive.value = true
-                }
-        }
+            }
 
-        viewModelScope.launch {
-            remote.observeGames()
-                .catch { e -> handleCloudStreamError(e) }
-                .collect { docs ->
-                    _cloudGames.value = docs.map { fs ->
-                        AdminGameEntity(
-                            id = fs.id,
-                            title = fs.title,
-                            category = fs.category,
-                            isVisible = fs.visible,
-                            minBet = fs.minBet,
-                            maxBet = fs.maxBet,
-                            maxMultiplier = fs.maxMultiplier,
-                            notice = fs.notice,
-                        )
+            launch {
+                remote.observeGames()
+                    .catch { e -> handleCloudStreamError(e, "games") }
+                    .collect { docs ->
+                        val imageMap = LinkedHashMap<String, String>()
+                        _cloudGames.value = docs.sortedBy { it.title.lowercase() }.map { fs ->
+                            imageMap[fs.id] = fs.imageUrl
+                            AdminGameEntity(
+                                id = fs.id,
+                                title = fs.title,
+                                category = fs.category,
+                                isVisible = fs.visible,
+                                minBet = fs.minBet,
+                                maxBet = fs.maxBet,
+                                maxMultiplier = fs.maxMultiplier,
+                                notice = fs.notice,
+                            )
+                        }
+                        _cloudGameImages.value = imageMap
+                        _cloudLive.value = true
                     }
-                    _cloudLive.value = true
-                }
-        }
+            }
 
-        viewModelScope.launch {
-            remote.observeAllRequestsForAdmin()
-                .catch { e -> handleCloudStreamError(e) }
-                .collect { docs ->
-                    requestDocIds.clear()
-                    _cloudRequests.value = docs.mapIndexed { idx, fs ->
-                        val localId = (idx + 1).toLong()
-                        requestDocIds[localId] = fs.id
-                        AdminRequestEntity(
-                            id = localId,
-                            userId = 0L,
-                            userName = fs.userName,
-                            type = fs.type,
-                            amount = fs.amount,
-                            status = fs.status,
-                            note = fs.note,
-                            createdAt = fs.createdAt?.toDate()?.time ?: System.currentTimeMillis(),
-                        )
+            launch {
+                remote.observeAllRequestsForAdmin()
+                    .catch { e -> handleCloudStreamError(e, "requests") }
+                    .collect { docs ->
+                        requestDocIds.clear()
+                        _cloudRequests.value = docs.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                            .mapIndexed { idx, fs ->
+                                val localId = (idx + 1).toLong()
+                                requestDocIds[localId] = fs.id
+                                AdminRequestEntity(
+                                    id = localId,
+                                    userId = 0L,
+                                    userName = fs.userName,
+                                    type = fs.type,
+                                    amount = fs.amount,
+                                    status = fs.status,
+                                    note = fs.note,
+                                    createdAt = fs.createdAt?.toDate()?.time ?: System.currentTimeMillis(),
+                                )
+                            }
+                        _cloudLive.value = true
                     }
-                    _cloudLive.value = true
-                }
-        }
+            }
 
-        viewModelScope.launch {
-            remote.observeSliders()
-                .catch { e -> handleCloudStreamError(e) }
-                .collect { docs ->
-                    sliderDocIds.clear()
-                    _cloudSliders.value = docs.mapIndexed { idx, fs ->
-                        val localId = (idx + 1).toLong()
-                        sliderDocIds[localId] = fs.id
-                        AdminSliderEntity(
-                            id = localId,
-                            title = fs.title,
-                            message = fs.message,
-                            isActive = fs.active,
-                            createdAt = fs.createdAt?.toDate()?.time ?: System.currentTimeMillis(),
-                        )
+            launch {
+                remote.observeSliders()
+                    .catch { e -> handleCloudStreamError(e, "sliders") }
+                    .collect { docs ->
+                        sliderDocIds.clear()
+                        val imageMap = LinkedHashMap<Long, String>()
+                        _cloudSliders.value = docs.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                            .mapIndexed { idx, fs ->
+                                val localId = (idx + 1).toLong()
+                                sliderDocIds[localId] = fs.id
+                                imageMap[localId] = fs.imageUrl
+                                AdminSliderEntity(
+                                    id = localId,
+                                    title = fs.title,
+                                    message = fs.message,
+                                    isActive = fs.active,
+                                    createdAt = fs.createdAt?.toDate()?.time ?: System.currentTimeMillis(),
+                                )
+                            }
+                        _cloudSliderImages.value = imageMap
                     }
-                }
-        }
+            }
 
-        viewModelScope.launch {
-            remote.observeAllChatsForAdmin()
-                .catch { e -> handleCloudStreamError(e) }
-                .collect { docs ->
-                    chatDocIds.clear()
-                    _cloudChats.value = docs.mapIndexed { idx, fs ->
-                        val localId = (idx + 1).toLong()
-                        chatDocIds[localId] = fs.id
-                        AdminChatEntity(
-                            id = localId,
-                            userName = fs.userName,
-                            message = fs.message,
-                            reply = fs.reply,
-                            status = fs.status,
-                            createdAt = fs.createdAt?.toDate()?.time ?: System.currentTimeMillis(),
-                        )
+            launch {
+                remote.observeAllChatsForAdmin()
+                    .catch { e -> handleCloudStreamError(e, "chats") }
+                    .collect { docs ->
+                        chatDocIds.clear()
+                        _cloudChats.value = docs.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                            .mapIndexed { idx, fs ->
+                                val localId = (idx + 1).toLong()
+                                chatDocIds[localId] = fs.id
+                                AdminChatEntity(
+                                    id = localId,
+                                    userName = fs.userName,
+                                    message = fs.message,
+                                    reply = fs.reply,
+                                    status = fs.status,
+                                    createdAt = fs.createdAt?.toDate()?.time ?: System.currentTimeMillis(),
+                                )
+                            }
                     }
-                }
-        }
+            }
 
-        viewModelScope.launch {
-            remote.observePromos()
-                .catch { e -> handleCloudStreamError(e) }
-                .collect { docs ->
-                    promoDocIds.clear()
-                    _cloudPromos.value = docs.mapIndexed { idx, fs ->
-                        val localId = (idx + 1).toLong()
-                        promoDocIds[localId] = fs.id
-                        AdminPromoEntity(
-                            id = localId,
-                            code = fs.code,
-                            bonusAmount = fs.bonusAmount,
-                            usageLimit = fs.usageLimit,
-                            usedCount = fs.usedCount,
-                            isActive = fs.active,
-                        )
+            launch {
+                remote.observePromos()
+                    .catch { e -> handleCloudStreamError(e, "promos") }
+                    .collect { docs ->
+                        promoDocIds.clear()
+                        _cloudPromos.value = docs.mapIndexed { idx, fs ->
+                            val localId = (idx + 1).toLong()
+                            promoDocIds[localId] = fs.id
+                            AdminPromoEntity(
+                                id = localId,
+                                code = fs.code,
+                                bonusAmount = fs.bonusAmount,
+                                usageLimit = fs.usageLimit,
+                                usedCount = fs.usedCount,
+                                isActive = fs.active,
+                            )
+                        }
                     }
-                }
-        }
+            }
 
-        viewModelScope.launch {
-            remote.observeVipTiers()
-                .catch { e -> handleCloudStreamError(e) }
-                .collect { docs ->
-                    _cloudVips.value = docs.sortedBy { it.level }.map { fs ->
-                        AdminVipEntity(
-                            level = fs.level,
-                            title = fs.title,
-                            minPoints = fs.minPoints,
-                            dailyBonus = fs.dailyBonus,
-                        )
+            launch {
+                remote.observeVipTiers()
+                    .catch { e -> handleCloudStreamError(e, "vip_tiers") }
+                    .collect { docs ->
+                        _cloudVips.value = docs.sortedBy { it.level }.map { fs ->
+                            AdminVipEntity(
+                                level = fs.level,
+                                title = fs.title,
+                                minPoints = fs.minPoints,
+                                dailyBonus = fs.dailyBonus,
+                            )
+                        }
                     }
-                }
-        }
+            }
 
-        viewModelScope.launch {
-            remote.observeAppConfig()
-                .catch { e -> handleCloudStreamError(e) }
-                .collect { fs ->
-                    if (fs != null) {
-                        _cloudConfig.value = AdminConfigEntity(
-                            maintenanceMode = fs.maintenanceMode,
-                            signupBonus = fs.signupBonus,
-                            minDeposit = fs.minDeposit,
-                            minWithdrawal = fs.minWithdrawal,
-                            supportPhone = fs.supportPhone,
-                            supportEmail = fs.supportEmail,
-                            supportTelegram = fs.supportTelegram,
-                            latestVersionCode = fs.latestVersionCode,
-                            latestVersionName = fs.latestVersionName,
-                            forceUpdate = fs.forceUpdate,
-                            updateUrl = fs.updateUrl,
-                            updateNotes = fs.updateNotes,
-                        )
+            launch {
+                remote.observeAppConfig()
+                    .catch { e -> handleCloudStreamError(e, "app_config") }
+                    .collect { fs ->
+                        if (fs != null) {
+                            _cloudConfig.value = AdminConfigEntity(
+                                maintenanceMode = fs.maintenanceMode,
+                                signupBonus = fs.signupBonus,
+                                minDeposit = fs.minDeposit,
+                                minWithdrawal = fs.minWithdrawal,
+                                supportPhone = fs.supportPhone,
+                                supportEmail = fs.supportEmail,
+                                supportTelegram = fs.supportTelegram,
+                                latestVersionCode = fs.latestVersionCode,
+                                latestVersionName = fs.latestVersionName,
+                                forceUpdate = fs.forceUpdate,
+                                updateUrl = fs.updateUrl,
+                                updateNotes = fs.updateNotes,
+                            )
+                        }
                     }
-                }
+            }
+
+            launch {
+                remote.observeAviatorControl()
+                    .catch { e ->
+                        if (e is CancellationException && e.cause == null) throw e
+                    }
+                    .collect { fs ->
+                        if (fs != null) _aviatorControl.value = fs
+                    }
+            }
+
+            launch {
+                remote.observeAviatorLiveState()
+                    .catch { e ->
+                        if (e is CancellationException && e.cause == null) throw e
+                    }
+                    .collect { fs ->
+                        _aviatorLiveState.value = fs
+                    }
+            }
+
+            launch {
+                remote.observeAllAviatorBetsForAdmin()
+                    .catch { e ->
+                        if (e is CancellationException && e.cause == null) throw e
+                    }
+                    .collect { list ->
+                        _aviatorActiveBets.value = list
+                    }
+            }
         }
     }
 
-    private fun handleCloudStreamError(error: Throwable) {
+    private fun handleCloudStreamError(error: Throwable, collectionName: String) {
         if (error is CancellationException && error.cause == null) throw error
         _cloudLive.value = false
+        val detail = error.localizedMessage ?: "Permission denied"
+        _cloudError.value = "Firestore [$collectionName]: $detail"
+    }
+
+    private fun requireCloudReady(): Spin567FirestoreRepository? {
+        val remote = firestoreRepository
+        if (remote == null) {
+            viewModelScope.launch {
+                _messages.emit("Firebase not configured for this Admin APK yet.")
+            }
+            return null
+        }
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull()
+        if (user == null) {
+            viewModelScope.launch {
+                _messages.emit("Tap 'Sign in with Google' at the top to save changes live to Firestore.")
+            }
+            return null
+        }
+        return remote
+    }
+
+    fun emitMessage(text: String) {
+        viewModelScope.launch { _messages.emit(text) }
     }
 
     fun refreshCloudSync() {
+        if (firestoreRepository == null) {
+            emitMessage("Add com.spinindiaspin.admin.gkgame in Firebase spin-e81bc to connect live.")
+            return
+        }
         startFirestoreRealtimeSync()
+        emitMessage("Refreshing Cloud Firestore streams...")
+    }
+
+    fun initCoreGamesInFirestore() {
+        val remote = requireCloudReady() ?: return
+        viewModelScope.launch {
+            val result = remote.seedCoreCatalogForAdmin()
+            if (result.isSuccess) {
+                _messages.emit("All 9 User games synced to Firestore [games].")
+            } else {
+                _messages.emit("Failed: ${result.exceptionOrNull()?.localizedMessage ?: "Permission denied"}")
+            }
+        }
     }
 
     fun selectSection(section: AdminSection) {
@@ -332,227 +567,430 @@ class AdminViewModel(
     }
 
     fun toggleGameVisibility(game: AdminGameEntity) {
+        val remote = requireCloudReady() ?: return
         val toggled = game.copy(isVisible = !game.isVisible)
+        val currentImage = _cloudGameImages.value[game.id].orEmpty()
         viewModelScope.launch {
-            if (_cloudLive.value && firestoreRepository != null) {
-                firestoreRepository.saveGameConfigForAdmin(toggled.toFsGame())
+            val res = remote.saveGameConfigForAdmin(toggled.toFsGame(currentImage))
+            if (res.isSuccess) {
+                _messages.emit("${game.title} is now ${if (toggled.isVisible) "Shown" else "Hidden"} in User app")
             } else {
-                repository.toggleGameVisibility(game)
+                _messages.emit("Update failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check admin rules"}")
             }
-            val status = if (toggled.isVisible) "Shown" else "Hidden"
-            _messages.emit("${game.title} is now $status")
         }
     }
 
     fun saveGame(game: AdminGameEntity) {
+        val remote = requireCloudReady() ?: return
+        val currentImage = _cloudGameImages.value[game.id].orEmpty()
         viewModelScope.launch {
-            if (_cloudLive.value && firestoreRepository != null) {
-                firestoreRepository.saveGameConfigForAdmin(game.toFsGame())
+            val res = remote.saveGameConfigForAdmin(game.toFsGame(currentImage))
+            if (res.isSuccess) {
+                _messages.emit("${game.title} saved to Cloud Firestore")
             } else {
-                repository.saveGame(game)
+                _messages.emit("Save failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check admin rules"}")
             }
-            _messages.emit("${game.title} settings saved")
         }
     }
 
-    fun addUser(name: String, phone: String, balance: Long, role: String) {
-        if (name.isBlank()) return
+    fun updateGameImage(gameId: String, gameTitle: String, imageUrl: String) {
+        val remote = requireCloudReady() ?: return
+        val clean = imageUrl.trim()
+        if (clean.isEmpty()) {
+            deleteGameImage(gameId, gameTitle)
+            return
+        }
         viewModelScope.launch {
-            repository.addUser(name.trim(), phone.trim(), balance.coerceAtLeast(0L), role)
-            _messages.emit("Added $name")
+            val res = remote.updateGameImageForAdmin(gameId, clean)
+            if (res.isSuccess) {
+                _messages.emit("$gameTitle image updated live in User app!")
+            } else {
+                _messages.emit("Image update failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check rules & size"}")
+            }
+        }
+    }
+
+    fun deleteGameImage(gameId: String, gameTitle: String) {
+        val remote = requireCloudReady() ?: return
+        viewModelScope.launch {
+            val res = remote.deleteGameImageForAdmin(gameId)
+            if (res.isSuccess) {
+                _messages.emit("$gameTitle custom image deleted (reverted to default).")
+            } else {
+                _messages.emit("Delete failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check admin rules"}")
+            }
+        }
+    }
+
+    fun createNewGame(
+        title: String,
+        imageUrl: String,
+        category: String = "Slots",
+        maxMultiplier: String = "100x",
+        minBet: Long = 10L,
+        maxBet: Long = 5000L,
+        visible: Boolean = true,
+        onSuccess: () -> Unit = {},
+    ) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) {
+            emitMessage("Please enter a game name.")
+            return
+        }
+        val remote = requireCloudReady() ?: return
+        val slug = cleanTitle.lowercase()
+            .replace(Regex("[^a-z0-9]+"), "_")
+            .trim('_')
+            .take(40)
+            .ifBlank { "game" }
+        val gameId = "${slug}_${(System.currentTimeMillis() % 10_000L)}"
+        val safeMin = minBet.coerceAtLeast(1L)
+        val safeMax = maxBet.coerceAtLeast(safeMin)
+        val fsGame = FsGameConfig(
+            id = gameId,
+            title = cleanTitle.take(60),
+            category = category.trim().ifBlank { "Slots" }.take(40),
+            visible = visible,
+            minBet = safeMin,
+            maxBet = safeMax,
+            maxMultiplier = maxMultiplier.trim().ifBlank { "100x" }.take(20),
+            notice = "Live & running smoothly",
+            imageUrl = imageUrl.trim(),
+        )
+        viewModelScope.launch {
+            val res = remote.saveGameConfigForAdmin(fsGame)
+            if (res.isSuccess) {
+                _messages.emit("$cleanTitle added! Live in User app now.")
+                onSuccess()
+            } else {
+                _messages.emit("Save failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check admin rules"}")
+            }
+        }
+    }
+
+    fun updateGameDetails(
+        game: AdminGameEntity,
+        newTitle: String,
+        newImageUrl: String,
+    ) {
+        val remote = requireCloudReady() ?: return
+        val cleanTitle = newTitle.trim().ifBlank { game.title }
+        val updated = game.copy(title = cleanTitle)
+        viewModelScope.launch {
+            val res = remote.saveGameConfigForAdmin(updated.toFsGame(newImageUrl.trim()))
+            if (res.isSuccess) {
+                _messages.emit("$cleanTitle updated live in User app!")
+            } else {
+                _messages.emit("Update failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check admin rules"}")
+            }
+        }
+    }
+
+    fun deleteGame(gameId: String, gameTitle: String) {
+        val remote = requireCloudReady() ?: return
+        viewModelScope.launch {
+            val res = remote.deleteGameForAdmin(gameId)
+            if (res.isSuccess) {
+                _messages.emit("$gameTitle deleted from Firestore.")
+            } else {
+                _messages.emit("Delete failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check admin rules"}")
+            }
         }
     }
 
     fun toggleUserBlocked(user: AdminUserEntity) {
+        val remote = requireCloudReady() ?: return
+        val remoteId = userDocIds[user.id] ?: return
         val updated = user.copy(isBlocked = !user.isBlocked)
         viewModelScope.launch {
-            val remoteId = userDocIds[user.id]
-            if (_cloudLive.value && firestoreRepository != null && remoteId != null) {
-                firestoreRepository.updateUserForAdmin(
-                    userId = remoteId,
-                    name = updated.name,
-                    mobile = updated.phone,
-                    currentBalance = updated.balance,
-                    vipLevel = updated.vipLevel,
-                    role = updated.role,
-                    active = updated.isActive,
-                    blocked = updated.isBlocked,
-                )
+            val res = remote.updateUserForAdmin(
+                userId = remoteId,
+                name = updated.name,
+                mobile = updated.phone.substringBefore(" • "),
+                currentBalance = updated.balance,
+                vipLevel = updated.vipLevel,
+                role = updated.role,
+                active = updated.isActive,
+                blocked = updated.isBlocked,
+            )
+            if (res.isSuccess) {
+                _messages.emit(if (updated.isBlocked) "${user.name} blocked" else "${user.name} unblocked")
             } else {
-                repository.updateUser(updated)
+                _messages.emit("Action failed: ${res.exceptionOrNull()?.localizedMessage ?: "Permission denied"}")
             }
-            _messages.emit(if (updated.isBlocked) "${user.name} blocked" else "${user.name} unblocked")
+        }
+    }
+
+    fun openUserDetails(user: AdminUserEntity) {
+        val docId = userDocIds[user.id] ?: return
+        _selectedUserDocId.value = docId
+        _selectedUserGameHistory.value = emptyList()
+        _selectedUserChats.value = emptyList()
+        _selectedSection.value = AdminSection.USER_DETAILS
+
+        val remote = firestoreRepository ?: return
+        userDetailJob?.cancel()
+        userDetailJob = viewModelScope.launch {
+            launch {
+                remote.observeGameHistoryForUserForAdmin(docId)
+                    .catch { e ->
+                        if (e is CancellationException && e.cause == null) throw e
+                    }
+                    .collect { list ->
+                        _selectedUserGameHistory.value = list.sortedByDescending {
+                            it.createdAt?.toDate()?.time ?: 0L
+                        }
+                    }
+            }
+            launch {
+                remote.observeChatsForUserForAdmin(docId)
+                    .catch { e ->
+                        if (e is CancellationException && e.cause == null) throw e
+                    }
+                    .collect { list ->
+                        _selectedUserChats.value = list.sortedByDescending {
+                            it.createdAt?.toDate()?.time ?: 0L
+                        }
+                    }
+            }
+        }
+    }
+
+    fun creditOrDebitUserBalance(user: AdminUserEntity, amount: Long, isCredit: Boolean) {
+        if (amount <= 0L) return
+        val nextBalance = if (isCredit) {
+            user.balance + amount
+        } else {
+            (user.balance - amount).coerceAtLeast(0L)
+        }
+        val remote = requireCloudReady() ?: return
+        val remoteId = userDocIds[user.id] ?: return
+        viewModelScope.launch {
+            val res = remote.updateUserForAdmin(
+                userId = remoteId,
+                name = user.name,
+                mobile = user.phone.substringBefore(" • "),
+                currentBalance = nextBalance,
+                vipLevel = user.vipLevel,
+                role = user.role,
+                active = user.isActive,
+                blocked = user.isBlocked,
+            )
+            if (res.isSuccess) {
+                val verb = if (isCredit) "Credited ₹$amount to" else "Debited ₹$amount from"
+                _messages.emit("$verb ${user.name}'s wallet")
+            } else {
+                _messages.emit("Update failed: ${res.exceptionOrNull()?.localizedMessage ?: "Permission denied"}")
+            }
+        }
+    }
+
+    fun sendDirectChatToUser(user: AdminUserEntity, message: String) {
+        if (message.isBlank()) return
+        val remote = requireCloudReady() ?: return
+        val remoteId = userDocIds[user.id] ?: return
+        viewModelScope.launch {
+            val res = remote.sendAdminReplyChat(
+                targetUserId = remoteId,
+                targetUserName = user.name,
+                replyMessage = message.trim(),
+            )
+            if (res.isSuccess) {
+                _messages.emit("Message sent to ${user.name}")
+            } else {
+                _messages.emit("Send failed: ${res.exceptionOrNull()?.localizedMessage ?: "Permission denied"}")
+            }
         }
     }
 
     fun updateUserBalance(user: AdminUserEntity, newBalance: Long) {
+        val remote = requireCloudReady() ?: return
+        val remoteId = userDocIds[user.id] ?: return
         val updated = user.copy(balance = newBalance.coerceAtLeast(0L))
         viewModelScope.launch {
-            val remoteId = userDocIds[user.id]
-            if (_cloudLive.value && firestoreRepository != null && remoteId != null) {
-                firestoreRepository.updateUserForAdmin(
-                    userId = remoteId,
-                    name = updated.name,
-                    mobile = updated.phone,
-                    currentBalance = updated.balance,
-                    vipLevel = updated.vipLevel,
-                    role = updated.role,
-                    active = updated.isActive,
-                    blocked = updated.isBlocked,
-                )
+            val res = remote.updateUserForAdmin(
+                userId = remoteId,
+                name = updated.name,
+                mobile = updated.phone.substringBefore(" • "),
+                currentBalance = updated.balance,
+                vipLevel = updated.vipLevel,
+                role = updated.role,
+                active = updated.isActive,
+                blocked = updated.isBlocked,
+            )
+            if (res.isSuccess) {
+                _messages.emit("Updated ${user.name}'s balance in Firestore")
             } else {
-                repository.updateUser(updated)
+                _messages.emit("Update failed: ${res.exceptionOrNull()?.localizedMessage ?: "Permission denied"}")
             }
-            _messages.emit("Updated ${user.name}'s balance")
         }
     }
 
     fun approveRequest(request: AdminRequestEntity) {
+        val remote = requireCloudReady() ?: return
+        val remoteId = requestDocIds[request.id] ?: return
         viewModelScope.launch {
-            val remoteId = requestDocIds[request.id]
-            if (_cloudLive.value && firestoreRepository != null && !remoteId.isNullOrBlank()) {
-                firestoreRepository.updateRequestStatusForAdmin(remoteId, "APPROVED", request.note)
+            val res = remote.updateRequestStatusForAdmin(remoteId, "APPROVED", request.note)
+            if (res.isSuccess) {
+                _messages.emit("Approved ₹${request.amount} for ${request.userName}")
             } else {
-                repository.processRequest(request, "APPROVED")
+                _messages.emit("Approve failed: ${res.exceptionOrNull()?.localizedMessage ?: "Permission denied"}")
             }
-            _messages.emit("Approved ₹${request.amount} for ${request.userName}")
         }
     }
 
     fun rejectRequest(request: AdminRequestEntity) {
+        val remote = requireCloudReady() ?: return
+        val remoteId = requestDocIds[request.id] ?: return
         viewModelScope.launch {
-            val remoteId = requestDocIds[request.id]
-            if (_cloudLive.value && firestoreRepository != null && !remoteId.isNullOrBlank()) {
-                firestoreRepository.updateRequestStatusForAdmin(remoteId, "REJECTED", request.note)
+            val res = remote.updateRequestStatusForAdmin(remoteId, "REJECTED", request.note)
+            if (res.isSuccess) {
+                _messages.emit("Rejected request from ${request.userName}")
             } else {
-                repository.processRequest(request, "REJECTED")
+                _messages.emit("Reject failed: ${res.exceptionOrNull()?.localizedMessage ?: "Permission denied"}")
             }
-            _messages.emit("Rejected request from ${request.userName}")
         }
     }
 
-    fun addSlider(title: String, message: String) {
-        if (title.isBlank() || message.isBlank()) return
+    fun addSlider(
+        title: String,
+        message: String,
+        imageUrl: String = "",
+        onSuccess: () -> Unit = {},
+    ) {
+        if (title.isBlank() && message.isBlank() && imageUrl.isBlank()) return
+        val remote = requireCloudReady() ?: return
         viewModelScope.launch {
-            if (_cloudLive.value && firestoreRepository != null) {
-                firestoreRepository.addSliderForAdmin(title.trim(), message.trim())
+            val res = remote.addSliderForAdmin(
+                title = title.trim(),
+                message = message.trim(),
+                imageUrl = imageUrl.trim(),
+            )
+            if (res.isSuccess) {
+                _messages.emit("Slider banner published live to User app!")
+                onSuccess()
             } else {
-                repository.addSlider(title.trim(), message.trim())
+                _messages.emit("Add failed: ${res.exceptionOrNull()?.localizedMessage ?: "Permission denied"}")
             }
-            _messages.emit("Slider banner added")
         }
     }
 
     fun toggleSlider(slider: AdminSliderEntity) {
+        val remote = requireCloudReady() ?: return
+        val remoteId = sliderDocIds[slider.id] ?: return
         viewModelScope.launch {
-            val remoteId = sliderDocIds[slider.id]
-            if (_cloudLive.value && firestoreRepository != null && !remoteId.isNullOrBlank()) {
-                firestoreRepository.toggleSliderForAdmin(remoteId, !slider.isActive)
-            } else {
-                repository.toggleSlider(slider)
+            val res = remote.toggleSliderForAdmin(remoteId, !slider.isActive)
+            if (res.isFailure) {
+                _messages.emit("Toggle failed: ${res.exceptionOrNull()?.localizedMessage ?: "Permission denied"}")
             }
         }
     }
 
     fun deleteSlider(slider: AdminSliderEntity) {
+        val remote = requireCloudReady() ?: return
+        val remoteId = sliderDocIds[slider.id] ?: return
         viewModelScope.launch {
-            val remoteId = sliderDocIds[slider.id]
-            if (_cloudLive.value && firestoreRepository != null && !remoteId.isNullOrBlank()) {
-                firestoreRepository.deleteSliderForAdmin(remoteId)
+            val res = remote.deleteSliderForAdmin(remoteId)
+            if (res.isSuccess) {
+                _messages.emit("Slider removed from Firestore")
             } else {
-                repository.deleteSlider(slider)
+                _messages.emit("Delete failed: ${res.exceptionOrNull()?.localizedMessage ?: "Permission denied"}")
             }
-            _messages.emit("Slider removed")
         }
     }
 
     fun replyChat(chat: AdminChatEntity, replyText: String) {
         if (replyText.isBlank()) return
+        val remote = requireCloudReady() ?: return
+        val remoteId = chatDocIds[chat.id] ?: return
         viewModelScope.launch {
-            val remoteId = chatDocIds[chat.id]
-            if (_cloudLive.value && firestoreRepository != null && !remoteId.isNullOrBlank()) {
-                firestoreRepository.replyChatForAdmin(remoteId, replyText.trim())
+            val res = remote.replyChatForAdmin(remoteId, replyText.trim())
+            if (res.isSuccess) {
+                _messages.emit("Reply sent & marked resolved")
             } else {
-                repository.replyChat(chat, replyText.trim())
+                _messages.emit("Reply failed: ${res.exceptionOrNull()?.localizedMessage ?: "Permission denied"}")
             }
-            _messages.emit("Reply sent & marked resolved")
         }
     }
 
     fun addPromo(code: String, bonusAmount: Long, limit: Int) {
         if (code.isBlank() || bonusAmount <= 0L) return
+        val remote = requireCloudReady() ?: return
         viewModelScope.launch {
-            if (_cloudLive.value && firestoreRepository != null) {
-                firestoreRepository.addPromoForAdmin(code.trim(), bonusAmount, limit.coerceAtLeast(1))
+            val res = remote.addPromoForAdmin(code.trim(), bonusAmount, limit.coerceAtLeast(1))
+            if (res.isSuccess) {
+                _messages.emit("Promo ${code.uppercase()} created in Firestore")
             } else {
-                repository.addPromo(code.trim(), bonusAmount, limit.coerceAtLeast(1))
+                _messages.emit("Create failed: ${res.exceptionOrNull()?.localizedMessage ?: "Permission denied"}")
             }
-            _messages.emit("Promo ${code.uppercase()} created")
         }
     }
 
     fun togglePromo(promo: AdminPromoEntity) {
+        val remote = requireCloudReady() ?: return
+        val remoteId = promoDocIds[promo.id] ?: return
         viewModelScope.launch {
-            val remoteId = promoDocIds[promo.id]
-            if (_cloudLive.value && firestoreRepository != null && !remoteId.isNullOrBlank()) {
-                firestoreRepository.togglePromoForAdmin(remoteId, !promo.isActive)
-            } else {
-                repository.togglePromo(promo)
+            val res = remote.togglePromoForAdmin(remoteId, !promo.isActive)
+            if (res.isFailure) {
+                _messages.emit("Toggle failed: ${res.exceptionOrNull()?.localizedMessage ?: "Permission denied"}")
             }
         }
     }
 
     fun deletePromo(promo: AdminPromoEntity) {
+        val remote = requireCloudReady() ?: return
+        val remoteId = promoDocIds[promo.id] ?: return
         viewModelScope.launch {
-            val remoteId = promoDocIds[promo.id]
-            if (_cloudLive.value && firestoreRepository != null && !remoteId.isNullOrBlank()) {
-                firestoreRepository.deletePromoForAdmin(remoteId)
+            val res = remote.deletePromoForAdmin(remoteId)
+            if (res.isSuccess) {
+                _messages.emit("Promo ${promo.code} deleted")
             } else {
-                repository.deletePromo(promo)
+                _messages.emit("Delete failed: ${res.exceptionOrNull()?.localizedMessage ?: "Permission denied"}")
             }
-            _messages.emit("Promo ${promo.code} deleted")
         }
     }
 
     fun updateVipTier(tier: AdminVipEntity) {
+        val remote = requireCloudReady() ?: return
         viewModelScope.launch {
-            if (_cloudLive.value && firestoreRepository != null) {
-                firestoreRepository.saveVipTierForAdmin(tier.level, tier.title, tier.minPoints, tier.dailyBonus)
+            val res = remote.saveVipTierForAdmin(tier.level, tier.title, tier.minPoints, tier.dailyBonus)
+            if (res.isSuccess) {
+                _messages.emit("VIP ${tier.level} updated in Firestore")
             } else {
-                repository.updateVipTier(tier)
+                _messages.emit("Update failed: ${res.exceptionOrNull()?.localizedMessage ?: "Permission denied"}")
             }
-            _messages.emit("VIP ${tier.level} updated")
         }
     }
 
-    fun saveConfig(config: AdminConfigEntity, message: String = "Settings saved") {
+    fun saveConfig(config: AdminConfigEntity, message: String = "Settings saved to Firestore") {
+        val remote = requireCloudReady() ?: return
         viewModelScope.launch {
-            if (_cloudLive.value && firestoreRepository != null) {
-                firestoreRepository.saveAppConfigForAdmin(
-                    FsAppConfig(
-                        id = "singleton",
-                        maintenanceMode = config.maintenanceMode,
-                        signupBonus = config.signupBonus,
-                        minDeposit = config.minDeposit,
-                        minWithdrawal = config.minWithdrawal,
-                        supportPhone = config.supportPhone,
-                        supportEmail = config.supportEmail,
-                        supportTelegram = config.supportTelegram,
-                        latestVersionCode = config.latestVersionCode,
-                        latestVersionName = config.latestVersionName,
-                        forceUpdate = config.forceUpdate,
-                        updateUrl = config.updateUrl,
-                        updateNotes = config.updateNotes,
-                    ),
-                )
+            val res = remote.saveAppConfigForAdmin(
+                FsAppConfig(
+                    id = "singleton",
+                    maintenanceMode = config.maintenanceMode,
+                    signupBonus = config.signupBonus,
+                    minDeposit = config.minDeposit,
+                    minWithdrawal = config.minWithdrawal,
+                    supportPhone = config.supportPhone,
+                    supportEmail = config.supportEmail,
+                    supportTelegram = config.supportTelegram,
+                    latestVersionCode = config.latestVersionCode,
+                    latestVersionName = config.latestVersionName,
+                    forceUpdate = config.forceUpdate,
+                    updateUrl = config.updateUrl,
+                    updateNotes = config.updateNotes,
+                ),
+            )
+            if (res.isSuccess) {
+                _messages.emit(message)
             } else {
-                repository.saveConfig(config)
+                _messages.emit("Save failed: ${res.exceptionOrNull()?.localizedMessage ?: "Permission denied"}")
             }
-            _messages.emit(message)
         }
     }
 
-    private fun AdminGameEntity.toFsGame() = FsGameConfig(
+    private fun AdminGameEntity.toFsGame(imageUrl: String) = FsGameConfig(
         id = id,
         title = title,
         category = category,
@@ -561,10 +999,135 @@ class AdminViewModel(
         maxBet = maxBet,
         maxMultiplier = maxMultiplier,
         notice = notice,
+        imageUrl = imageUrl,
     )
 
-    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
-    private data class Quint<A, B, C, D, E>(val a: A, val b: B, val c: C, val d: D, val e: E)
+    private data class CoreData(
+        val users: List<AdminUserEntity>,
+        val games: List<AdminGameEntity>,
+        val gameImages: Map<String, String>,
+        val requests: List<AdminRequestEntity>,
+        val sliders: List<AdminSliderEntity>,
+    )
+
+    private data class MetaData(
+        val chats: List<AdminChatEntity>,
+        val promos: List<AdminPromoEntity>,
+        val vips: List<AdminVipEntity>,
+        val config: AdminConfigEntity,
+        val section: AdminSection,
+    )
+
+    private data class StatusData(
+        val live: Boolean,
+        val error: String,
+        val signedIn: Boolean,
+        val email: String,
+        val sliderImages: Map<Long, String>,
+    )
+
+    fun toggleAviatorAutoSmall(enabled: Boolean) {
+        val remote = requireCloudReady() ?: return
+        val current = _aviatorControl.value
+        val nextCsv = if (enabled && current.sequenceCsv.isBlank()) {
+            com.example.firebase.AviatorSequenceParser.DEFAULT_AUTO_SMALL_SEQUENCE_CSV
+        } else current.sequenceCsv
+        val nextCount = if (enabled && current.sequenceCsv.isBlank()) {
+            com.example.firebase.AviatorSequenceParser.DEFAULT_AUTO_SMALL_SEQUENCE.size
+        } else current.sequenceCount
+        val nextFile = if (enabled && current.sequenceCsv.isBlank()) {
+            "Small Preset ($nextCount)"
+        } else current.fileName
+        viewModelScope.launch {
+            val res = remote.saveAviatorControlForAdmin(
+                autoSmallEnabled = enabled,
+                sequenceCsv = nextCsv,
+                sequenceCount = nextCount,
+                manualCrashOverride = current.manualCrashOverride,
+                manualCrashToken = current.manualCrashToken,
+                fileName = nextFile,
+            )
+            if (res.isSuccess) {
+                _messages.emit(if (enabled) "Auto Small ON ($nextCount numbers synced)" else "Auto Small turned OFF")
+            } else {
+                _messages.emit("Failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check Firestore rules"}")
+            }
+        }
+    }
+
+    fun addAviatorManualCrash(multiplier: Double) {
+        val remote = requireCloudReady() ?: return
+        val current = _aviatorControl.value
+        val safeMult = multiplier.coerceIn(1.01, 10_000.0)
+        val nextToken = current.manualCrashToken + 1L
+        viewModelScope.launch {
+            val res = remote.saveAviatorControlForAdmin(
+                autoSmallEnabled = current.autoSmallEnabled,
+                sequenceCsv = current.sequenceCsv,
+                sequenceCount = current.sequenceCount,
+                manualCrashOverride = safeMult,
+                manualCrashToken = nextToken,
+                fileName = current.fileName,
+            )
+            if (res.isSuccess) {
+                _messages.emit("Crash override ${String.format(java.util.Locale.US, "%.2fx", safeMult)} sent live!")
+            } else {
+                _messages.emit("Failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check Firestore rules"}")
+            }
+        }
+    }
+
+    fun clearAviatorManualCrash() {
+        val remote = requireCloudReady() ?: return
+        val current = _aviatorControl.value
+        viewModelScope.launch {
+            val res = remote.saveAviatorControlForAdmin(
+                autoSmallEnabled = current.autoSmallEnabled,
+                sequenceCsv = current.sequenceCsv,
+                sequenceCount = current.sequenceCount,
+                manualCrashOverride = 0.0,
+                manualCrashToken = current.manualCrashToken,
+                fileName = current.fileName,
+            )
+            if (res.isSuccess) {
+                _messages.emit("Manual crash override cleared")
+            } else {
+                _messages.emit("Failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check Firestore rules"}")
+            }
+        }
+    }
+
+    fun saveAviatorSequence(csv: String, count: Int, fileName: String) {
+        val remote = requireCloudReady() ?: return
+        val current = _aviatorControl.value
+        viewModelScope.launch {
+            val res = remote.saveAviatorControlForAdmin(
+                autoSmallEnabled = current.autoSmallEnabled,
+                sequenceCsv = csv,
+                sequenceCount = count,
+                manualCrashOverride = current.manualCrashOverride,
+                manualCrashToken = current.manualCrashToken,
+                fileName = fileName,
+            )
+            if (res.isSuccess) {
+                _messages.emit("Saved $count crash numbers ($fileName) to Firestore!")
+            } else {
+                _messages.emit("Save failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check Firestore rules"}")
+            }
+        }
+    }
+
+    private data class UserDetailData(
+        val docId: String,
+        val history: List<FsGameHistory>,
+        val chats: List<FsSupportChat>,
+    )
+
+    private data class AviatorRealtimeData(
+        val control: FsAviatorControl,
+        val liveState: FsAviatorLiveState?,
+        val activeBets: List<FsAviatorActiveBet>,
+    )
 }
 
 class AdminViewModelFactory(

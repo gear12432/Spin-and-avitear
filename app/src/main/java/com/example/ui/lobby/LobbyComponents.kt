@@ -1,21 +1,17 @@
 package com.example.ui.lobby
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,23 +34,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Campaign
-import androidx.compose.material.icons.rounded.Casino
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.FlightTakeoff
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Spa
-import androidx.compose.material.icons.rounded.SportsEsports
-import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -62,14 +48,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -87,6 +71,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.firebase.FsLobbySlider
+import com.example.firebase.GameImageCodec
+import kotlinx.coroutines.delay
 import com.example.ui.theme.AviatorBlueBottom
 import com.example.ui.theme.AviatorBlueTop
 import com.example.ui.theme.AviatorDarkBg
@@ -800,6 +787,174 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBalloon(
 }
 
 @Composable
+fun AutoSliderBannerCarousel(
+    sliders: List<FsLobbySlider>,
+    onFallbackBannerClick: () -> Unit,
+    onSliderClick: (FsLobbySlider) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val imageSliders = remember(sliders) {
+        sliders.filter { it.active && it.imageUrl.isNotBlank() }
+    }
+    if (imageSliders.isEmpty()) {
+        AviatorMainGameBanner(
+            onBannerClick = onFallbackBannerClick,
+            modifier = modifier,
+        )
+        return
+    }
+
+    val pagerState = rememberPagerState(
+        initialPage = 0,
+        pageCount = { imageSliders.size },
+    )
+
+    LaunchedEffect(imageSliders.size, pagerState.isScrollInProgress) {
+        if (imageSliders.size > 1 && !pagerState.isScrollInProgress) {
+            while (true) {
+                delay(1000L)
+                val nextPage = (pagerState.currentPage + 1) % imageSliders.size
+                pagerState.animateScrollToPage(
+                    page = nextPage,
+                    animationSpec = tween(durationMillis = 420),
+                )
+            }
+        }
+    }
+
+    val currentSlider = imageSliders.getOrNull(pagerState.currentPage) ?: imageSliders.first()
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp),
+        horizontalAlignment = Alignment.Start,
+    ) {
+        // Golden/blue title tab matching the lobby hero frame
+        Surface(
+            modifier = Modifier
+                .padding(start = 12.dp)
+                .offset(y = 3.dp),
+            shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp),
+            color = Color.Transparent,
+            border = BorderStroke(1.5.dp, GoldBright),
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(Brush.verticalGradient(listOf(AviatorBlueTop, AviatorBlueBottom)))
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = currentSlider.title.ifBlank { "FEATURED" }.uppercase(),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.2.sp,
+                        shadow = Shadow(Color.Black, Offset(0f, 2f), 4f),
+                    ),
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        // Golden-framed auto-sliding banner pager
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 7.2f)
+                .testTag("auto_slider_banner"),
+            shape = RoundedCornerShape(20.dp),
+            color = AviatorDarkBg,
+            border = BorderStroke(
+                width = 2.8.dp,
+                brush = Brush.verticalGradient(listOf(GoldBright, GoldPrimary, GoldDeep, GoldBright)),
+            ),
+            shadowElevation = 12.dp,
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    val slider = imageSliders[page]
+                    val model = remember(slider.imageUrl) {
+                        val raw = slider.imageUrl.trim()
+                        if (raw.startsWith("data:image/", ignoreCase = true)) {
+                            GameImageCodec.decodeDataUri(raw) ?: R.drawable.img_aviator_banner
+                        } else {
+                            raw
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clickable { onSliderClick(slider) }
+                            .testTag("slider_banner_page_$page"),
+                    ) {
+                        AsyncImage(
+                            model = model,
+                            contentDescription = slider.title.ifBlank { "Promotional banner" },
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        if (slider.title.isNotBlank() || slider.message.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(Color.Transparent, Color(0xBB000000)),
+                                        ),
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                            ) {
+                                Text(
+                                    text = slider.message.ifBlank { slider.title },
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        shadow = Shadow(Color.Black, Offset(0f, 1f), 3f),
+                                    ),
+                                    color = GoldBright,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(end = if (imageSliders.size > 1) 64.dp else 0.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (imageSliders.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 12.dp, bottom = 10.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0x88000000))
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        repeat(imageSliders.size) { index ->
+                            val selected = pagerState.currentPage == index
+                            Box(
+                                modifier = Modifier
+                                    .height(6.dp)
+                                    .width(if (selected) 16.dp else 6.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (selected) GoldBright else Color.White.copy(alpha = 0.55f)),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun AviatorMainGameBanner(
     onBannerClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -979,255 +1134,6 @@ fun LatestUpdatesMarqueeBar(
     }
 }
 
-/**
- * Glossy emerald-and-gold Games dropdown box button containing the 6 core game buttons:
- * Spin Game, Lottery Game, Teen Patti Game, 777 Game, Lotus Game, and Aviator Game.
- */
-@Composable
-fun LobbyGamesDropdownBox(
-    games: List<LobbyGame>,
-    onGameClick: (LobbyGame) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val orderedIds = remember {
-        listOf("spin_game", "lottery_game", "teen_patti", "slots_777", "lotus_game", "aviator")
-    }
-    val dropdownGames = remember(games) {
-        val byId = games.associateBy { it.id }
-        orderedIds.mapNotNull { id -> byId[id] }
-    }
-    var expanded by remember { mutableStateOf(false) }
-    val arrowRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(durationMillis = 220),
-        label = "lobby_games_dropdown_arrow",
-    )
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .testTag("lobby_games_dropdown_container"),
-        shape = RoundedCornerShape(16.dp),
-        color = Color(0xD906242C),
-        border = BorderStroke(
-            width = 1.5.dp,
-            brush = Brush.horizontalGradient(listOf(GoldBright, GoldPrimary, CyanGlow)),
-        ),
-        shadowElevation = 6.dp,
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("lobby_games_dropdown_button")
-                    .clickable { expanded = !expanded }
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                EmeraldDeep.copy(alpha = 0.85f),
-                                Color(0xCC0A2E38),
-                                EmeraldDeep.copy(alpha = 0.85f),
-                            ),
-                        ),
-                    )
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(GoldPrimary.copy(alpha = 0.22f))
-                        .border(1.dp, GoldBright.copy(alpha = 0.7f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SportsEsports,
-                        contentDescription = "Games menu",
-                        tint = GoldBright,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                Text(
-                    text = "Games",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.4.sp,
-                    ),
-                    color = GoldBright,
-                    modifier = Modifier.weight(1f),
-                )
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = EmeraldAccent.copy(alpha = 0.22f),
-                    border = BorderStroke(1.dp, EmeraldAccent.copy(alpha = 0.6f)),
-                ) {
-                    Text(
-                        text = "${dropdownGames.size} Live",
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = EmeraldAccent,
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = if (expanded) "Collapse games list" else "Expand games list",
-                    tint = GoldBright,
-                    modifier = Modifier
-                        .size(24.dp)
-                        .rotate(arrowRotation),
-                )
-            }
-
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically(tween(240)) + fadeIn(tween(180)),
-                exit = shrinkVertically(tween(200)) + fadeOut(tween(150)),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    dropdownGames.forEach { game ->
-                        val (icon, displayTitle) = when (game.id) {
-                            "spin_game" -> Icons.Rounded.Casino to "Spin Game"
-                            "lottery_game" -> Icons.Rounded.ConfirmationNumber to "Lottery Game"
-                            "teen_patti" -> Icons.Rounded.Style to "Teen Patti Game"
-                            "slots_777" -> Icons.AutoMirrored.Rounded.TrendingUp to "777 Game"
-                            "lotus_game" -> Icons.Rounded.Spa to "Lotus Game"
-                            "aviator" -> Icons.Rounded.FlightTakeoff to "Aviator Game"
-                            else -> Icons.Rounded.SportsEsports to game.title
-                        }
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("dropdown_game_${game.id}")
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    expanded = false
-                                    onGameClick(game)
-                                },
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0xCC0D3440),
-                            border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f)),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .background(EmeraldAccent.copy(alpha = 0.18f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = displayTitle,
-                                        tint = GoldBright,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                                Text(
-                                    text = displayTitle,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = FontWeight.Bold,
-                                    ),
-                                    color = TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = GoldPrimary.copy(alpha = 0.2f),
-                                ) {
-                                    Text(
-                                        text = game.maxMultiplier,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                                        color = GoldBright,
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = "Open $displayTitle",
-                                    tint = EmeraldAccent,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Compact real-time Cloud Firestore sync badge shown in the lobby so players know sync status. */
-@Composable
-fun CloudSyncStatusPill(
-    isSynced: Boolean,
-    statusLabel: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .minimumInteractiveComponentSize()
-            .testTag("cloud_sync_status_pill")
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = if (isSynced) Color(0x99062E24) else Color(0x99322104),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isSynced) EmeraldAccent.copy(alpha = 0.7f) else GoldPrimary.copy(alpha = 0.7f),
-        ),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                imageVector = if (isSynced) Icons.Rounded.CloudDone else Icons.Rounded.CloudUpload,
-                contentDescription = if (isSynced) "Cloud synced" else "Sync to cloud",
-                tint = if (isSynced) EmeraldAccent else GoldBright,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = statusLabel,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = if (isSynced) Color(0xFFD5FFF0) else GoldBright,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (!isSynced) {
-                Text(
-                    text = "Sync",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                    color = GoldBright,
-                )
-            }
-        }
-    }
-}
-
-
 @Composable
 fun LobbyGameCardsRow(
     games: List<LobbyGame>,
@@ -1236,7 +1142,7 @@ fun LobbyGameCardsRow(
     onDownloadClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val rows = remember(games) { games.take(9).chunked(3) }
+    val rows = remember(games) { games.chunked(3) }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -1339,11 +1245,16 @@ fun LobbyGameCard(
                     )
                 }
             } else {
+                val fallbackPainter = painterResource(game.imageRes)
+                val imageModel = remember(game.imageUrl, game.imageRes) {
+                    com.example.firebase.GameImageCodec.resolveModel(game.imageUrl, game.imageRes)
+                }
                 AsyncImage(
-                    model = game.imageRes,
+                    model = imageModel,
                     contentDescription = game.title,
-                    placeholder = previewPainter,
-                    error = previewPainter,
+                    placeholder = fallbackPainter,
+                    error = fallbackPainter,
+                    fallback = fallbackPainter,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )

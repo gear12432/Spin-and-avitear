@@ -33,9 +33,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -60,37 +63,53 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.ui.theme.CyanGlow
-import com.example.ui.theme.EmeraldAccent
-import com.example.ui.theme.EmeraldDeep
-import com.example.ui.theme.GoldBright
-import com.example.ui.theme.GoldPrimary
-import com.example.ui.theme.MidnightBgBottom
-import com.example.ui.theme.MidnightBgMid
-import com.example.ui.theme.MidnightBgTop
-import com.example.ui.theme.SurfaceBorder
-import com.example.ui.theme.SurfaceCard
-import com.example.ui.theme.SurfaceCardElevated
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.firebase.firebaseSignOut
+import com.example.firebase.onGoogleSignInClicked
 import kotlinx.coroutines.launch
 
 @Composable
 fun AdminApp(
     viewModel: AdminViewModel,
 ) {
+    val context = LocalContext.current
+    val credentialManager = remember(context) { CredentialManager.create(context) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val triggerGoogleSignIn: () -> Unit = {
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = {
+                viewModel.emitMessage("Signed in! Connecting to Cloud Firestore...")
+                viewModel.refreshCloudSync()
+            },
+            onAuthError = { err ->
+                viewModel.emitMessage("Sign-in failed: $err")
+            },
+            scope = scope,
+        )
+    }
+
+    val triggerSignOut: () -> Unit = {
+        firebaseSignOut(
+            credentialManager = credentialManager,
+            scope = scope,
+            onSignOutComplete = {
+                viewModel.emitMessage("Signed out of Admin panel")
+            },
+        )
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { message ->
@@ -99,10 +118,12 @@ fun AdminApp(
     }
 
     BackHandler(enabled = drawerState.isOpen || uiState.selectedSection != AdminSection.DASHBOARD) {
-        if (drawerState.isOpen) {
-            scope.launch { drawerState.close() }
-        } else {
-            viewModel.selectSection(AdminSection.DASHBOARD)
+        when {
+            drawerState.isOpen -> scope.launch { drawerState.close() }
+            uiState.selectedSection == AdminSection.ADD_GAME -> viewModel.selectSection(AdminSection.GAMES)
+            uiState.selectedSection == AdminSection.ADD_SLIDER -> viewModel.selectSection(AdminSection.SLIDER)
+            uiState.selectedSection == AdminSection.USER_DETAILS -> viewModel.selectSection(AdminSection.ALL_USERS)
+            else -> viewModel.selectSection(AdminSection.DASHBOARD)
         }
     }
 
@@ -110,8 +131,8 @@ fun AdminApp(
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet(
-                drawerContainerColor = MidnightBgTop,
-                drawerContentColor = TextPrimary,
+                drawerContainerColor = AdminColors.Surface,
+                drawerContentColor = AdminColors.TextPrimary,
                 modifier = Modifier
                     .width(292.dp)
                     .fillMaxHeight(),
@@ -119,6 +140,8 @@ fun AdminApp(
                 AdminDrawerContent(
                     selected = uiState.selectedSection,
                     isCloudLive = uiState.isCloudLive,
+                    isAdminSignedIn = uiState.isAdminSignedIn,
+                    adminEmail = uiState.adminEmail,
                     visibleGames = uiState.visibleGames,
                     totalGames = uiState.totalGames,
                     pendingWithdraw = uiState.pendingWithdrawalRequests,
@@ -128,6 +151,10 @@ fun AdminApp(
                         viewModel.selectSection(section)
                         scope.launch { drawerState.close() }
                     },
+                    onSignOut = {
+                        scope.launch { drawerState.close() }
+                        triggerSignOut()
+                    },
                 )
             }
         },
@@ -135,11 +162,7 @@ fun AdminApp(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(MidnightBgTop, MidnightBgMid, MidnightBgBottom),
-                    ),
-                ),
+                .background(AdminColors.Background),
         ) {
             Scaffold(
                 containerColor = Color.Transparent,
@@ -149,13 +172,33 @@ fun AdminApp(
                     AdminTopBar(
                         title = uiState.selectedSection.title,
                         isCloudLive = uiState.isCloudLive,
+                        isFirebaseConfigured = uiState.isFirebaseConfigured,
+                        isAdminSignedIn = uiState.isAdminSignedIn,
+                        showBackArrow = uiState.selectedSection == AdminSection.ADD_GAME ||
+                            uiState.selectedSection == AdminSection.ADD_SLIDER ||
+                            uiState.selectedSection == AdminSection.USER_DETAILS,
                         onOpenMenu = { scope.launch { drawerState.open() } },
+                        onBack = {
+                            when (uiState.selectedSection) {
+                                AdminSection.ADD_SLIDER -> viewModel.selectSection(AdminSection.SLIDER)
+                                AdminSection.USER_DETAILS -> viewModel.selectSection(AdminSection.ALL_USERS)
+                                else -> viewModel.selectSection(AdminSection.GAMES)
+                            }
+                        },
+                        onStatusPillClick = {
+                            if (!uiState.isAdminSignedIn) {
+                                triggerGoogleSignIn()
+                            } else {
+                                viewModel.refreshCloudSync()
+                            }
+                        },
+                        onRefresh = { viewModel.refreshCloudSync() },
                     )
                 },
             ) { innerPadding ->
                 Crossfade(
                     targetState = uiState.selectedSection,
-                    animationSpec = tween(durationMillis = 260),
+                    animationSpec = tween(durationMillis = 220),
                     label = "admin_section_crossfade",
                     modifier = Modifier
                         .fillMaxSize()
@@ -165,24 +208,78 @@ fun AdminApp(
                         AdminSection.DASHBOARD -> AdminDashboardScreen(
                             uiState = uiState,
                             onNavigate = { viewModel.selectSection(it) },
+                            onSignInClick = triggerGoogleSignIn,
+                            onRefreshClick = { viewModel.refreshCloudSync() },
                         )
 
                         AdminSection.ALL_USERS -> AdminUsersScreen(
                             users = uiState.users,
-                            onAddUser = viewModel::addUser,
+                            isCloudLive = uiState.isCloudLive,
+                            onRefresh = { viewModel.refreshCloudSync() },
+                            onUserClick = viewModel::openUserDetails,
                             onToggleBlocked = viewModel::toggleUserBlocked,
                             onUpdateBalance = viewModel::updateUserBalance,
                         )
 
+                        AdminSection.USER_DETAILS -> {
+                            val selected = uiState.selectedUserDetail
+                            if (selected != null) {
+                                AdminUserDetailsScreen(
+                                    user = selected,
+                                    userDocId = uiState.selectedUserDocId,
+                                    winBalance = uiState.selectedUserWinBalance,
+                                    gameHistory = uiState.selectedUserGameHistory,
+                                    chats = uiState.selectedUserChats,
+                                    onCreditDebitBalance = { amount, isCredit ->
+                                        viewModel.creditOrDebitUserBalance(selected, amount, isCredit)
+                                    },
+                                    onToggleBlocked = { viewModel.toggleUserBlocked(selected) },
+                                    onSendChatReply = { msg -> viewModel.sendDirectChatToUser(selected, msg) },
+                                )
+                            } else {
+                                LaunchedEffect(Unit) {
+                                    viewModel.selectSection(AdminSection.ALL_USERS)
+                                }
+                            }
+                        }
+
                         AdminSection.GAMES -> AdminGamesListScreen(
                             games = uiState.games,
+                            gameImageUrls = uiState.gameImageUrls,
+                            isCloudLive = uiState.isCloudLive,
+                            isAdminSignedIn = uiState.isAdminSignedIn,
+                            onAddGameClick = { viewModel.selectSection(AdminSection.ADD_GAME) },
+                            onSignInClick = triggerGoogleSignIn,
+                            onInitCoreGames = viewModel::initCoreGamesInFirestore,
                             onToggleVisibility = viewModel::toggleGameVisibility,
+                            onUpdateGameDetails = viewModel::updateGameDetails,
+                            onDeleteGameImage = viewModel::deleteGameImage,
+                            onDeleteGame = viewModel::deleteGame,
                             onOpenGame = { game ->
                                 val target = AdminSection.entries.firstOrNull { it.gameId == game.id }
                                 if (target != null) {
                                     viewModel.selectSection(target)
                                 }
                             },
+                            onShowError = viewModel::emitMessage,
+                        )
+
+                        AdminSection.ADD_GAME -> AdminAddGameScreen(
+                            isAdminSignedIn = uiState.isAdminSignedIn,
+                            onSignInClick = triggerGoogleSignIn,
+                            onSaveGame = { title, imageUrl, category, maxMult, minBet, maxBet, visible ->
+                                viewModel.createNewGame(
+                                    title = title,
+                                    imageUrl = imageUrl,
+                                    category = category,
+                                    maxMultiplier = maxMult,
+                                    minBet = minBet,
+                                    maxBet = maxBet,
+                                    visible = visible,
+                                    onSuccess = { viewModel.selectSection(AdminSection.GAMES) },
+                                )
+                            },
+                            onShowError = viewModel::emitMessage,
                         )
 
                         AdminSection.SPIN_GAME,
@@ -193,19 +290,54 @@ fun AdminApp(
                         AdminSection.AVIATOR_GAME,
                         -> {
                             val game = uiState.games.firstOrNull { it.id == section.gameId }
+                            val imageUrl = section.gameId?.let { uiState.gameImageUrls[it] }.orEmpty()
                             AdminSingleGameScreen(
                                 game = game,
+                                imageUrl = imageUrl,
                                 fallbackTitle = section.title,
                                 onToggleVisibility = viewModel::toggleGameVisibility,
                                 onSaveGame = viewModel::saveGame,
+                                onUpdateGameDetails = viewModel::updateGameDetails,
+                                onDeleteGameImage = viewModel::deleteGameImage,
+                                onDeleteGame = viewModel::deleteGame,
+                                onShowError = viewModel::emitMessage,
+                                aviatorControlPanel = if (section == AdminSection.AVIATOR_GAME) {
+                                    {
+                                        AdminAviatorControlPanel(
+                                            control = uiState.aviatorControl,
+                                            liveState = uiState.aviatorLiveState,
+                                            activeBets = uiState.aviatorActiveBets,
+                                            onToggleAutoSmall = viewModel::toggleAviatorAutoSmall,
+                                            onAddManualCrash = viewModel::addAviatorManualCrash,
+                                            onClearManualCrash = viewModel::clearAviatorManualCrash,
+                                            onSaveSequence = viewModel::saveAviatorSequence,
+                                            onShowError = viewModel::emitMessage,
+                                        )
+                                    }
+                                } else null,
                             )
                         }
 
                         AdminSection.SLIDER -> AdminSliderScreen(
                             sliders = uiState.sliders,
-                            onAddSlider = viewModel::addSlider,
+                            sliderImageUrls = uiState.sliderImageUrls,
+                            onAddSliderClick = { viewModel.selectSection(AdminSection.ADD_SLIDER) },
                             onToggleSlider = viewModel::toggleSlider,
                             onDeleteSlider = viewModel::deleteSlider,
+                        )
+
+                        AdminSection.ADD_SLIDER -> AdminAddSliderScreen(
+                            isAdminSignedIn = uiState.isAdminSignedIn,
+                            onSignInClick = triggerGoogleSignIn,
+                            onSaveSlider = { title, message, imageUrl ->
+                                viewModel.addSlider(
+                                    title = title,
+                                    message = message,
+                                    imageUrl = imageUrl,
+                                    onSuccess = { viewModel.selectSection(AdminSection.SLIDER) },
+                                )
+                            },
+                            onShowError = viewModel::emitMessage,
                         )
 
                         AdminSection.CONTACT_US -> AdminContactUsScreen(
@@ -217,6 +349,8 @@ fun AdminApp(
 
                         AdminSection.APP_SETTING -> AdminAppSettingScreen(
                             config = uiState.config,
+                            isCloudLive = uiState.isCloudLive,
+                            isFirebaseConfigured = uiState.isFirebaseConfigured,
                             onSaveConfig = viewModel::saveConfig,
                         )
 
@@ -261,29 +395,36 @@ fun AdminApp(
 private fun AdminTopBar(
     title: String,
     isCloudLive: Boolean,
+    isFirebaseConfigured: Boolean,
+    isAdminSignedIn: Boolean,
+    showBackArrow: Boolean,
     onOpenMenu: () -> Unit,
+    onBack: () -> Unit,
+    onStatusPillClick: () -> Unit,
+    onRefresh: () -> Unit,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = SurfaceCard.copy(alpha = 0.96f),
-        border = BorderStroke(1.dp, SurfaceBorder.copy(alpha = 0.7f)),
+        color = AdminColors.Surface,
+        border = BorderStroke(1.dp, AdminColors.Border),
+        shadowElevation = 2.dp,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             IconButton(
-                onClick = onOpenMenu,
-                modifier = Modifier.testTag("admin_drawer_button"),
+                onClick = if (showBackArrow) onBack else onOpenMenu,
+                modifier = Modifier.testTag(if (showBackArrow) "admin_back_button" else "admin_drawer_button"),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Menu,
-                    contentDescription = "Open menu",
-                    tint = GoldBright,
+                    imageVector = if (showBackArrow) androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.Menu,
+                    contentDescription = if (showBackArrow) "Back" else "Open menu",
+                    tint = AdminColors.TextPrimary,
                     modifier = Modifier.size(26.dp),
                 )
             }
@@ -291,23 +432,28 @@ private fun AdminTopBar(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
-                    color = TextPrimary,
+                    color = AdminColors.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = "Admin Spin 567",
                     style = MaterialTheme.typography.labelSmall,
-                    color = GoldPrimary,
+                    color = AdminColors.TextMuted,
                 )
             }
+            val pillBg = if (isCloudLive) AdminColors.EmeraldSoft else AdminColors.AmberSoft
+            val pillBorder = if (isCloudLive) AdminColors.EmeraldBorder else AdminColors.AmberBorder
+            val pillText = if (isCloudLive) AdminColors.Emerald else AdminColors.Amber
             Surface(
+                onClick = onStatusPillClick,
                 shape = RoundedCornerShape(999.dp),
-                color = EmeraldDeep.copy(alpha = 0.65f),
-                border = BorderStroke(1.dp, EmeraldAccent.copy(alpha = 0.6f)),
+                color = pillBg,
+                border = BorderStroke(1.dp, pillBorder),
+                modifier = Modifier.testTag("admin_status_pill_button"),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
@@ -315,16 +461,31 @@ private fun AdminTopBar(
                         modifier = Modifier
                             .size(7.dp)
                             .clip(CircleShape)
-                            .background(EmeraldAccent),
+                            .background(pillText),
                     )
                     Text(
-                        text = if (isCloudLive) "LIVE CLOUD" else "LOCAL",
+                        text = when {
+                            isCloudLive -> "LIVE"
+                            !isAdminSignedIn && isFirebaseConfigured -> "SIGN IN"
+                            isFirebaseConfigured -> "AUTH"
+                            else -> "OFFLINE"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                        color = EmeraldAccent,
+                        color = pillText,
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(6.dp))
+            IconButton(
+                onClick = onRefresh,
+                modifier = Modifier.testTag("admin_refresh_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "Refresh live Firestore",
+                    tint = AdminColors.TextSecondary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
         }
     }
 }
@@ -333,28 +494,28 @@ private fun AdminTopBar(
 private fun AdminDrawerContent(
     selected: AdminSection,
     isCloudLive: Boolean,
+    isAdminSignedIn: Boolean,
+    adminEmail: String,
     visibleGames: Int,
     totalGames: Int,
     pendingWithdraw: Int,
     pendingAddMoney: Int,
     openChats: Int,
     onSelect: (AdminSection) -> Unit,
+    onSignOut: () -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(AdminColors.Surface)
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        // Branded Drawer Header
+        // Crisp Light Branded Drawer Header
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(EmeraldDeep, SurfaceCardElevated),
-                    ),
-                )
+                .background(AdminColors.EmeraldSoft)
                 .padding(horizontal = 16.dp, vertical = 18.dp),
         ) {
             Row(
@@ -365,32 +526,45 @@ private fun AdminDrawerContent(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(GoldPrimary.copy(alpha = 0.18f)),
+                        .background(AdminColors.Emerald),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AdminPanelSettings,
                         contentDescription = "Admin Spin 567",
-                        tint = GoldBright,
+                        tint = Color.White,
                         modifier = Modifier.size(28.dp),
                     )
                 }
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Admin Spin 567",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
-                        color = GoldBright,
+                        color = AdminColors.TextPrimary,
                     )
                     Text(
-                        text = if (isCloudLive) "Live Cloud Firestore" else "Local Live Mode",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = EmeraldAccent,
+                        text = when {
+                            isCloudLive -> "Live Cloud Firestore"
+                            isAdminSignedIn -> "Signed in • Connecting..."
+                            else -> "Firestore Not Connected"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (isCloudLive) AdminColors.Emerald else AdminColors.Amber,
                     )
+                    if (adminEmail.isNotBlank()) {
+                        Text(
+                            text = adminEmail,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AdminColors.TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
 
-        HorizontalDivider(color = SurfaceBorder.copy(alpha = 0.6f))
+        HorizontalDivider(color = AdminColors.Border)
 
         var gamesExpanded by remember {
             mutableStateOf(selected == AdminSection.GAMES || selected.gameId != null)
@@ -410,8 +584,11 @@ private fun AdminDrawerContent(
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             AdminSection.entries.forEach { section ->
-                // Individual game screens live inside the Games dropdown
-                if (section.gameId != null) return@forEach
+                if (section.gameId != null ||
+                    section == AdminSection.ADD_GAME ||
+                    section == AdminSection.ADD_SLIDER ||
+                    section == AdminSection.USER_DETAILS
+                ) return@forEach
 
                 if (section == AdminSection.GAMES) {
                     val isGamesActive = selected == AdminSection.GAMES || selected.gameId != null
@@ -423,8 +600,8 @@ private fun AdminDrawerContent(
                             .clip(RoundedCornerShape(12.dp))
                             .clickable { gamesExpanded = !gamesExpanded },
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isGamesActive) GoldPrimary.copy(alpha = 0.18f) else Color.Transparent,
-                        border = if (isGamesActive) BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.55f)) else null,
+                        color = if (isGamesActive) AdminColors.EmeraldSoft else Color.Transparent,
+                        border = if (isGamesActive) BorderStroke(1.dp, AdminColors.EmeraldBorder) else null,
                     ) {
                         Row(
                             modifier = Modifier
@@ -436,7 +613,7 @@ private fun AdminDrawerContent(
                             Icon(
                                 imageVector = section.icon,
                                 contentDescription = section.title,
-                                tint = if (isGamesActive) GoldBright else TextSecondary,
+                                tint = if (isGamesActive) AdminColors.Emerald else AdminColors.TextSecondary,
                                 modifier = Modifier.size(21.dp),
                             )
                             Text(
@@ -444,26 +621,27 @@ private fun AdminDrawerContent(
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontWeight = if (isGamesActive) FontWeight.Bold else FontWeight.Medium,
                                 ),
-                                color = if (isGamesActive) GoldBright else TextPrimary,
+                                color = if (isGamesActive) AdminColors.Emerald else AdminColors.TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = EmeraldAccent.copy(alpha = 0.2f),
+                                color = AdminColors.EmeraldSoft,
+                                border = BorderStroke(1.dp, AdminColors.EmeraldBorder),
                             ) {
                                 Text(
                                     text = "$visibleGames/$totalGames",
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                                    color = EmeraldAccent,
+                                    color = AdminColors.Emerald,
                                 )
                             }
                             Icon(
                                 imageVector = Icons.Rounded.KeyboardArrowDown,
                                 contentDescription = if (gamesExpanded) "Collapse games" else "Expand games",
-                                tint = if (isGamesActive) GoldBright else TextSecondary,
+                                tint = if (isGamesActive) AdminColors.Emerald else AdminColors.TextSecondary,
                                 modifier = Modifier
                                     .size(20.dp)
                                     .rotate(arrowRotation),
@@ -482,7 +660,6 @@ private fun AdminDrawerContent(
                                 .padding(start = 18.dp, top = 2.dp, bottom = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            // First item: All Games Overview with Show/Hide Switches
                             DrawerNavItem(
                                 section = AdminSection.GAMES,
                                 label = "All Games",
@@ -491,7 +668,6 @@ private fun AdminDrawerContent(
                                 onClick = { onSelect(AdminSection.GAMES) },
                                 testTag = "drawer_item_all_games",
                             )
-                            // Every individual game inside dropdown
                             gameDropdownItems.forEach { gameSection ->
                                 DrawerNavItem(
                                     section = gameSection,
@@ -524,12 +700,34 @@ private fun AdminDrawerContent(
             }
         }
 
-        HorizontalDivider(color = SurfaceBorder.copy(alpha = 0.4f))
+        HorizontalDivider(color = AdminColors.Border)
+        if (isAdminSignedIn) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onSignOut),
+                shape = RoundedCornerShape(12.dp),
+                color = AdminColors.DangerSoft,
+                border = BorderStroke(1.dp, AdminColors.DangerBorder),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "Sign out", tint = AdminColors.Danger, modifier = Modifier.size(18.dp))
+                    Text("Sign Out", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = AdminColors.Danger)
+                }
+            }
+        }
         Text(
             text = "Pkg: com.spinindiaspin.admin.gkgame",
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             style = MaterialTheme.typography.labelSmall,
-            color = TextMuted,
+            color = AdminColors.TextMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -553,8 +751,8 @@ private fun DrawerNavItem(
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(12.dp),
-        color = if (isSelected) GoldPrimary.copy(alpha = 0.18f) else Color.Transparent,
-        border = if (isSelected) BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.55f)) else null,
+        color = if (isSelected) AdminColors.EmeraldSoft else Color.Transparent,
+        border = if (isSelected) BorderStroke(1.dp, AdminColors.EmeraldBorder) else null,
     ) {
         Row(
             modifier = Modifier
@@ -566,7 +764,7 @@ private fun DrawerNavItem(
             Icon(
                 imageVector = section.icon,
                 contentDescription = label,
-                tint = if (isSelected) GoldBright else TextSecondary,
+                tint = if (isSelected) AdminColors.Emerald else AdminColors.TextSecondary,
                 modifier = Modifier.size(20.dp),
             )
             Text(
@@ -574,7 +772,7 @@ private fun DrawerNavItem(
                 style = MaterialTheme.typography.bodyMedium.copy(
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                 ),
-                color = if (isSelected) GoldBright else TextPrimary,
+                color = if (isSelected) AdminColors.Emerald else AdminColors.TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -582,13 +780,14 @@ private fun DrawerNavItem(
             if (badge != null) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = CyanGlow.copy(alpha = 0.2f),
+                    color = AdminColors.BlueSoft,
+                    border = BorderStroke(1.dp, AdminColors.BlueBorder),
                 ) {
                     Text(
                         text = badge,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                        color = CyanGlow,
+                        color = AdminColors.Blue,
                     )
                 }
             }
