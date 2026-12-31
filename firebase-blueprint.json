@@ -125,6 +125,70 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["maintenanceMode", "signupBonus", "minDeposit", "minWithdrawal", "latestVersionCode", "latestVersionName", "forceUpdate"]
+    },
+    "PukaarConfig": {
+      "title": "Pukaar RTP Configuration",
+      "description": "Disclosed global RTP and House Edge settings managed by Admin.",
+      "type": "object",
+      "properties": {
+        "targetRtpPercent": { "type": "number" },
+        "houseEdgePercent": { "type": "number" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetRtpPercent", "houseEdgePercent"]
+    },
+    "PukaarSpinRecord": {
+      "title": "Pukaar Spin Record",
+      "description": "Immutable auditable record of each Pukaar slot spin.",
+      "type": "object",
+      "properties": {
+        "txId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "betAmount": { "type": "integer" },
+        "reelGrid": { "type": "string" },
+        "winningPayline": { "type": "string" },
+        "winningLabel": { "type": "string" },
+        "multiplier": { "type": "string" },
+        "winningAmount": { "type": "integer" },
+        "finalBalance": { "type": "integer" },
+        "isFreeRespin": { "type": "boolean" },
+        "configuredRtp": { "type": "number" },
+        "status": { "type": "string", "enum": ["WIN", "LOSS"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["txId", "userId", "userName", "betAmount", "reelGrid", "winningPayline", "winningAmount", "finalBalance", "isFreeRespin", "configuredRtp", "status", "createdAt"]
+    },
+    "WalletTransaction": {
+      "title": "Wallet Ledger Transaction",
+      "description": "Immutable double-entry bet debit and win credit records.",
+      "type": "object",
+      "properties": {
+        "txId": { "type": "string" },
+        "spinTxId": { "type": "string" },
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["BET_DEBIT", "WIN_CREDIT"] },
+        "amount": { "type": "integer" },
+        "balanceAfter": { "type": "integer" },
+        "gameName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["txId", "spinTxId", "userId", "type", "amount", "balanceAfter", "gameName", "createdAt"]
+    },
+    "AdminAuditLog": {
+      "title": "Admin Audit Log",
+      "description": "Immutable trail of admin configuration updates.",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string" },
+        "adminEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "previousValue": { "type": "string" },
+        "newValue": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUid", "adminEmail", "action", "previousValue", "newValue", "createdAt"]
     }
   },
   "firestore": {
@@ -136,6 +200,10 @@
     "/chats/{chatId}": { "schema": "SupportChat", "description": "User support chat messages." },
     "/promos/{promoId}": { "schema": "PromoCode", "description": "Promotional bonus codes." },
     "/vip_tiers/{tierId}": { "schema": "VipTier", "description": "VIP tier definitions." },
-    "/app_config/{configId}": { "schema": "AppConfig", "description": "Singleton app settings and update config." }
+    "/app_config/{configId}": { "schema": "AppConfig", "description": "Singleton app settings and update config." },
+    "/pukaar_config/{configId}": { "schema": "PukaarConfig", "description": "Disclosed global Pukaar RTP and House Edge config." },
+    "/pukaar_spins/{txId}": { "schema": "PukaarSpinRecord", "description": "Immutable auditable Pukaar spin outcomes." },
+    "/wallet_transactions/{txId}": { "schema": "WalletTransaction", "description": "Immutable wallet debit/credit ledger entries." },
+    "/admin_audit_logs/{logId}": { "schema": "AdminAuditLog", "description": "Immutable admin configuration audit trail." }
   }
 }

@@ -125,6 +125,14 @@ object GameImageCodec {
     }
 
     fun isPukarOrDiamond777Game(rawId: String, title: String = ""): Boolean {
+        if (isAndarBaharGame(rawId, title) ||
+            isLotteryGame(rawId, title) ||
+            isColorGame(rawId, title) ||
+            isTeenPattiGame(rawId, title) ||
+            isAviatorGame(rawId, title)
+        ) {
+            return false
+        }
         val idNorm = rawId.trim().lowercase()
         val titleNorm = title.trim().lowercase()
         val combined = "$idNorm $titleNorm"
@@ -137,9 +145,98 @@ object GameImageCodec {
             "777" in combined
     }
 
+    fun isTeenPattiGame(rawId: String, title: String = ""): Boolean {
+        if (isAndarBaharGame(rawId, title) || isLotteryGame(rawId, title)) return false
+        val idNorm = rawId.trim().lowercase()
+        val titleNorm = title.trim().lowercase()
+        val combined = "$idNorm $titleNorm"
+        return "teen patti" in combined ||
+            "teen_patti" in combined ||
+            "teenpatti" in combined ||
+            "tin patti" in combined ||
+            "3 patti" in combined
+    }
+
+    fun isColorGame(rawId: String, title: String = ""): Boolean {
+        if (isAndarBaharGame(rawId, title) || isLotteryGame(rawId, title)) return false
+        val idNorm = rawId.trim().lowercase()
+        val titleNorm = title.trim().lowercase()
+        val combined = "$idNorm $titleNorm"
+        return "color" in combined ||
+            "colour" in combined ||
+            "colorgame" in combined ||
+            "color_game" in combined
+    }
+
+    fun isAndarBaharGame(rawId: String, title: String = ""): Boolean {
+        val idNorm = rawId.trim().lowercase()
+        val titleNorm = title.trim().lowercase()
+        val combined = "$idNorm $titleNorm"
+        return "andar" in combined ||
+            "andhar" in combined ||
+            "ander" in combined ||
+            "adhar" in combined ||
+            "adhaar" in combined ||
+            "bahar" in combined ||
+            "baher" in combined ||
+            "bahr" in combined ||
+            "bhahar" in combined ||
+            "अंदर" in combined ||
+            "बाहर" in combined
+    }
+
+    private val LOTTERY_WORD_REGEX = Regex("\\bl[oa]t{1,2}[aeio]{0,2}r[aeioy]{0,3}\\b")
+
+    fun isLotteryGame(rawId: String, title: String = "", category: String = ""): Boolean {
+        if (isAndarBaharGame(rawId, title)) return false
+        val idNorm = rawId.trim().lowercase().replace('_', ' ').replace('-', ' ')
+        val titleNorm = title.trim().lowercase().replace('_', ' ').replace('-', ' ')
+        val catNorm = category.trim().lowercase()
+        val combined = "$idNorm $titleNorm"
+        return "lottery" in combined ||
+            "lottarey" in combined ||
+            "lotarey" in combined ||
+            "lotterey" in combined ||
+            "lottorey" in combined ||
+            "lotorey" in combined ||
+            "lotto" in combined ||
+            "lottary" in combined ||
+            "lottrey" in combined ||
+            "lottry" in combined ||
+            "lotery" in combined ||
+            "loteri" in combined ||
+            "loteery" in combined ||
+            "lattery" in combined ||
+            "latry" in combined ||
+            "lotry" in combined ||
+            "lotri" in combined ||
+            "lottri" in combined ||
+            "lotari" in combined ||
+            "lottari" in combined ||
+            "lottar" in combined ||
+            "lucky draw" in combined ||
+            "luckydraw" in combined ||
+            "लॉटरी" in combined ||
+            "लोटरी" in combined ||
+            "लोट्टरी" in combined ||
+            "লটারি" in combined ||
+            "লটরি" in combined ||
+            "লটারী" in combined ||
+            "lotto" in catNorm ||
+            "lottery" in catNorm ||
+            "lottarey" in catNorm ||
+            "lottary" in catNorm ||
+            "lottry" in catNorm ||
+            LOTTERY_WORD_REGEX.containsMatchIn(combined)
+    }
+
     @DrawableRes
-    fun defaultDrawableForGame(gameId: String, title: String = ""): Int {
+    fun defaultDrawableForGame(gameId: String, title: String = "", category: String = ""): Int {
+        if (isAndarBaharGame(gameId, title)) return R.drawable.bg_andar_bahar
+        if (isLotteryGame(gameId, title, category)) return R.drawable.img_game_lottery
         if (isAviatorGame(gameId, title)) return R.drawable.img_aviator_banner
+        if (isTeenPattiGame(gameId, title)) return R.drawable.img_game_teen_patti
+        if (isColorGame(gameId, title)) return R.drawable.img_game_lotus
         if (isPukarOrDiamond777Game(gameId, title)) return R.drawable.img_game_777
         return when (gameId) {
             "spin_game" -> R.drawable.img_game_spin
@@ -147,6 +244,7 @@ object GameImageCodec {
             "teen_patti", "teen_patti_game" -> R.drawable.img_game_teen_patti
             "slots_777", "slots_777_game" -> R.drawable.img_game_777
             "lotus_game" -> R.drawable.img_game_lotus
+            "andar_bahar", "andar_bahar_game" -> R.drawable.bg_andar_bahar
             "aviator", "aviator_game" -> R.drawable.img_aviator_banner
             "jono_jammer" -> R.drawable.img_jono_jammer
             "cappadocia" -> R.drawable.img_cappadocia_balloons
@@ -158,6 +256,12 @@ object GameImageCodec {
     fun canonicalGameId(rawId: String): String {
         val clean = rawId.trim()
         val lower = clean.lowercase()
+        if (isAndarBaharGame(clean, "")) {
+            return "andar_bahar"
+        }
+        if (isLotteryGame(clean, "")) {
+            return "lottery_game"
+        }
         if (lower.startsWith("aviator") || lower.startsWith("avtear")) {
             return "aviator"
         }
@@ -165,6 +269,8 @@ object GameImageCodec {
             "teen_patti_game" -> "teen_patti"
             "slots_777_game" -> "slots_777"
             "aviator_game" -> "aviator"
+            "color_game_id" -> "color_game"
+            "andar_bahar_game", "adhar_bahar" -> "andar_bahar"
             else -> clean
         }
     }

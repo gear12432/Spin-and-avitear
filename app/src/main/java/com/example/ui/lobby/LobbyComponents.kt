@@ -1299,41 +1299,12 @@ fun LobbyGameCard(
                 }
             }
 
-            // Bottom title & action button (Heart for Card 1, Green Download/Play for others)
-            Row(
+            // Top-right action button (Heart for Card 1, Green Download/Play for others)
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 5.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = game.title,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 8.5.sp,
-                            lineHeight = 10.sp,
-                            fontWeight = FontWeight.Black,
-                        ),
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (game.isDownloading) {
-                        Spacer(modifier = Modifier.height(3.dp))
-                        LinearProgressIndicator(
-                            progress = { game.downloadProgress },
-                            color = EmeraldAccent,
-                            trackColor = Color.White.copy(alpha = 0.25f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp)),
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(3.dp))
                 if (showHeartAction) {
                     Box(
                         modifier = Modifier
@@ -1374,6 +1345,46 @@ fun LobbyGameCard(
                             modifier = Modifier.size(16.dp),
                         )
                     }
+                }
+            }
+
+            // Bottom center game name (60% larger: 8.5.sp -> 13.6.sp ~ 14.sp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 6.dp, vertical = 7.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = game.title,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 13.6.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.Black,
+                        shadow = Shadow(
+                            color = Color.Black.copy(alpha = 0.92f),
+                            offset = Offset(0f, 1.5f),
+                            blurRadius = 4f,
+                        ),
+                    ),
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (game.isDownloading) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = { game.downloadProgress },
+                        color = EmeraldAccent,
+                        trackColor = Color.White.copy(alpha = 0.25f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp)),
+                    )
                 }
             }
         }

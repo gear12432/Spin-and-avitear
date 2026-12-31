@@ -1,5 +1,13 @@
 package com.example.ui.aviator
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -22,12 +30,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -42,6 +52,12 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import com.example.firebase.AviatorSequenceParser
 import com.example.firebase.FsAviatorControl
 import com.example.firebase.FsGameHistory
@@ -189,6 +205,7 @@ fun AviatorGameScreen(
     val latestShowMessage by rememberUpdatedState(onShowMessage)
 
     var lastConsumedManualToken by remember { mutableStateOf(aviatorControl?.manualCrashToken ?: 0L) }
+    var lastConsumedInstantToken by remember { mutableStateOf(aviatorControl?.instantCrashToken ?: 0L) }
     var forceInstantCrash by remember { mutableStateOf(false) }
 
     var phase by remember { mutableStateOf(AviatorRoundPhase.WAITING) }
@@ -205,6 +222,14 @@ fun AviatorGameScreen(
     var showRulesDialog by remember { mutableStateOf(false) }
     var showSupportDialog by remember { mutableStateOf(false) }
     var musicEnabled by remember { mutableStateOf(true) }
+    var cashOutToast by remember { mutableStateOf<CashOutToastData?>(null) }
+
+    LaunchedEffect(cashOutToast?.token) {
+        if (cashOutToast != null) {
+            delay(2_000L)
+            cashOutToast = null
+        }
+    }
 
     val recentMultipliers = remember {
         mutableStateListOf(
@@ -234,9 +259,25 @@ fun AviatorGameScreen(
         soundEngine.setSoundEnabled(soundEnabled)
     }
 
-    // React immediately when Admin adds a manual crash override in Firestore
-    LaunchedEffect(aviatorControl?.manualCrashToken, aviatorControl?.manualCrashOverride) {
+    // React immediately when Admin adds a manual crash override or presses CRASH button in Firestore
+    LaunchedEffect(
+        aviatorControl?.manualCrashToken,
+        aviatorControl?.manualCrashOverride,
+        aviatorControl?.instantCrashToken,
+    ) {
         val ctrl = aviatorControl ?: return@LaunchedEffect
+
+        // Instant CRASH button pressed by Admin
+        if (ctrl.instantCrashToken > lastConsumedInstantToken) {
+            lastConsumedInstantToken = ctrl.instantCrashToken
+            if (phase == AviatorRoundPhase.FLYING) {
+                targetCrashPoint = currentMultiplier.coerceAtLeast(1.01)
+                forceInstantCrash = true
+            }
+            return@LaunchedEffect
+        }
+
+        // Scheduled / Manual multiplier override entered by Admin
         if (ctrl.manualCrashOverride > 0.0 && ctrl.manualCrashToken > lastConsumedManualToken) {
             val safeTarget = ctrl.manualCrashOverride.coerceIn(1.01, 1000.0)
             if (phase == AviatorRoundPhase.FLYING) {
@@ -304,7 +345,11 @@ fun AviatorGameScreen(
         soundEngine.playCashOutSound()
         latestCreditWin(panel.betAmount, payout, mult.toInt().coerceAtLeast(1))
         latestRecordHistory("Aviator Game", panel.betAmount, formatMult(mult), payout, "CASHOUT")
-        latestShowMessage("Cashed out @ ${formatMult(mult)} • Won ₹$payout")
+        cashOutToast = CashOutToastData(
+            multiplier = mult,
+            payout = payout,
+            token = System.currentTimeMillis() + panelIndex,
+        )
     }
 
     fun toggleBetButton(panelIndex: Int) {
@@ -456,13 +501,17 @@ fun AviatorGameScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(AvBgBlack)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .background(AvBgBlack),
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+        ) {
         AviatorTopBar(
             totalBalance = totalBalance,
             menuOpen = showMenuPopup,
@@ -530,8 +579,11 @@ fun AviatorGameScreen(
                     onAutoCashOutStep = { delta ->
                         panel1 = panel1.copy(
                             autoCashOutTarget = (((panel1.autoCashOutTarget + delta) * 100.0).roundToInt() / 100.0)
-                                .coerceIn(1.05, 50.00),
+                                .coerceIn(1.01, 100.00),
                         )
+                    },
+                    onAutoCashOutValueChange = { value ->
+                        panel1 = panel1.copy(autoCashOutTarget = value.coerceIn(1.01, 100.00))
                     },
                     onPrimaryClick = { toggleBetButton(1) },
                 )
@@ -550,8 +602,11 @@ fun AviatorGameScreen(
                     onAutoCashOutStep = { delta ->
                         panel2 = panel2.copy(
                             autoCashOutTarget = (((panel2.autoCashOutTarget + delta) * 100.0).roundToInt() / 100.0)
-                                .coerceIn(1.05, 50.00),
+                                .coerceIn(1.01, 100.00),
                         )
+                    },
+                    onAutoCashOutValueChange = { value ->
+                        panel2 = panel2.copy(autoCashOutTarget = value.coerceIn(1.01, 100.00))
                     },
                     onPrimaryClick = { toggleBetButton(2) },
                 )
@@ -623,6 +678,25 @@ fun AviatorGameScreen(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = 2.dp, end = 10.dp),
+                )
+            }
+        }
+        }
+
+        // Top Frosted-Glass Cash Out Toast (slides in from top, auto-hides after 2 seconds)
+        AnimatedVisibility(
+            visible = cashOutToast != null,
+            enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 10.dp, start = 16.dp, end = 16.dp),
+        ) {
+            cashOutToast?.let { toast ->
+                AviatorGlassCashOutToast(
+                    multiplier = toast.multiplier,
+                    payout = toast.payout,
                 )
             }
         }
@@ -1134,6 +1208,7 @@ private fun AviatorBetPanelCard(
     onToggleAutoBet: () -> Unit,
     onToggleAutoCashOut: (Boolean) -> Unit,
     onAutoCashOutStep: (Double) -> Unit,
+    onAutoCashOutValueChange: (Double) -> Unit,
     onPrimaryClick: () -> Unit,
 ) {
     val isCashOut = state.activeInRound && phase == AviatorRoundPhase.FLYING
@@ -1465,39 +1540,221 @@ private fun AviatorBetPanelCard(
                         )
                     }
 
+                    val focusManager = LocalFocusManager.current
+                    var autoInputText by remember {
+                        mutableStateOf(String.format(java.util.Locale.US, "%.2f", state.autoCashOutTarget))
+                    }
+                    var isAutoInputFocused by remember { mutableStateOf(false) }
+
+                    LaunchedEffect(state.autoCashOutTarget, isAutoInputFocused) {
+                        if (!isAutoInputFocused) {
+                            autoInputText = String.format(java.util.Locale.US, "%.2f", state.autoCashOutTarget)
+                        }
+                    }
+
+                    fun commitAutoInput() {
+                        val parsed = autoInputText.toDoubleOrNull()
+                        val clamped = (parsed ?: state.autoCashOutTarget).coerceIn(1.01, 100.00)
+                        onAutoCashOutValueChange(((clamped * 100.0).roundToInt() / 100.0))
+                        autoInputText = String.format(java.util.Locale.US, "%.2f", clamped)
+                    }
+
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = AvDarkTrack,
-                        border = BorderStroke(1.dp, Color(0xFF282B30)),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isAutoInputFocused) Color(0xFF4ADE80) else Color(0xFF282B30),
+                        ),
                         modifier = Modifier.height(34.dp),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             StepperCircleButton(
                                 icon = Icons.Rounded.Remove,
                                 contentDescription = "Decrease auto cash out",
-                                onClick = { onAutoCashOutStep(-0.10) },
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onAutoCashOutStep(-0.10)
+                                },
                                 visualSizeDp = 24,
                             )
-                            Text(
-                                text = formatMult(state.autoCashOutTarget),
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.widthIn(min = 42.dp, max = 56.dp),
+                            ) {
+                                BasicTextField(
+                                    value = autoInputText,
+                                    onValueChange = { raw ->
+                                        val cleaned = buildString {
+                                            var seenDot = false
+                                            var decimals = 0
+                                            for (ch in raw) {
+                                                if (ch.isDigit()) {
+                                                    if (!seenDot || decimals < 2) {
+                                                        append(ch)
+                                                        if (seenDot) decimals++
+                                                    }
+                                                } else if (ch == '.' && !seenDot) {
+                                                    append(ch)
+                                                    seenDot = true
+                                                }
+                                            }
+                                        }.take(6)
+                                        autoInputText = cleaned
+                                        val parsed = cleaned.toDoubleOrNull()
+                                        if (parsed != null && parsed in 1.01..100.00) {
+                                            onAutoCashOutValueChange(((parsed * 100.0).roundToInt() / 100.0))
+                                        }
+                                    },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.labelLarge.copy(
+                                        color = Color.White,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    cursorBrush = SolidColor(Color(0xFF4ADE80)),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Decimal,
+                                        imeAction = ImeAction.Done,
+                                    ),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = {
+                                            commitAutoInput()
+                                            focusManager.clearFocus()
+                                        },
+                                    ),
+                                    modifier = Modifier
+                                        .widthIn(min = 30.dp, max = 46.dp)
+                                        .onFocusChanged { focusState ->
+                                            val nowFocused = focusState.isFocused
+                                            if (isAutoInputFocused && !nowFocused) {
+                                                commitAutoInput()
+                                            }
+                                            isAutoInputFocused = nowFocused
+                                        }
+                                        .testTag("${testTagPrefix}_auto_cashout_input"),
+                                )
+                                Text(
+                                    text = "x",
+                                    color = Color(0xFFB5BAC4),
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                )
+                            }
                             StepperCircleButton(
                                 icon = Icons.Rounded.Add,
                                 contentDescription = "Increase auto cash out",
-                                onClick = { onAutoCashOutStep(0.10) },
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onAutoCashOutStep(0.10)
+                                },
                                 visualSizeDp = 24,
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+private data class CashOutToastData(
+    val multiplier: Double,
+    val payout: Long,
+    val token: Long,
+)
+
+@Composable
+private fun AviatorGlassCashOutToast(
+    multiplier: Double,
+    payout: Long,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 390.dp)
+            .shadow(16.dp, RoundedCornerShape(18.dp), ambientColor = Color(0xFF22C55E), spotColor = Color(0xFF22C55E))
+            .testTag("aviator_cashout_glass_toast"),
+        shape = RoundedCornerShape(18.dp),
+        color = Color.Transparent,
+        border = BorderStroke(
+            width = 1.4.dp,
+            brush = Brush.horizontalGradient(
+                listOf(Color(0xFF6EFFB0), Color(0xAAFFFFFF), Color(0xFFFFD54F)),
+            ),
+        ),
+    ) {
+        Box(
+            modifier = Modifier
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xE0104632),
+                            Color(0xE606261B),
+                        ),
+                    ),
+                )
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Brush.verticalGradient(listOf(Color(0xFF4ADE80), Color(0xFF16A34A))))
+                        .border(1.2.dp, Color.White.copy(alpha = 0.8f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = "Cashed out",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "You have cashed out!",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "Multiplier: ${formatMult(multiplier)}",
+                        color = Color(0xFF9DF2C8),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Brush.verticalGradient(listOf(Color(0xFFFFE57F), Color(0xFFF59E0B))))
+                        .border(1.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 11.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = "+₹%,d".format(payout),
+                        color = Color(0xFF281300),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                    )
                 }
             }
         }

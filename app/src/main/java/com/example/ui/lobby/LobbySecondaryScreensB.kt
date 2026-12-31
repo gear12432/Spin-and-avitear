@@ -286,6 +286,7 @@ fun GameDetailScreen(
     onFavoriteToggle: (String) -> Unit,
     onDownloadClick: (String) -> Unit,
     onOpenLuckyWheel: () -> Unit,
+    onOpenLottery: () -> Unit = onOpenLuckyWheel,
     onBack: () -> Unit,
 ) {
     val preview = if (LocalInspectionMode.current) painterResource(game.imageRes) else null
@@ -345,9 +346,11 @@ fun GameDetailScreen(
                         modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
                     )
                 }
+                val isLottery = com.example.firebase.GameImageCodec.isLotteryGame(game.id, game.title, game.rawCategory)
                 Button(
                     onClick = {
                         when {
+                            isLottery -> onOpenLottery()
                             game.launchesLuckyWheel -> onOpenLuckyWheel()
                             game.isDownloaded -> onOpenLuckyWheel()
                             else -> onDownloadClick(game.id)
@@ -358,12 +361,13 @@ fun GameDetailScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldAccent, contentColor = Color(0xFF032314)),
                 ) {
                     Icon(
-                        imageVector = if (game.isDownloaded || game.launchesLuckyWheel) Icons.Rounded.PlayArrow else Icons.Rounded.Download,
+                        imageVector = if (game.isDownloaded || game.launchesLuckyWheel || isLottery) Icons.Rounded.PlayArrow else Icons.Rounded.Download,
                         contentDescription = null,
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = when {
+                            isLottery -> "Play Lottery"
                             game.launchesLuckyWheel -> "Play Lucky Wheel"
                             game.isDownloading -> "Preparing… ${(game.downloadProgress * 100).toInt()}%"
                             game.isDownloaded -> "Try Live Lucky Wheel"

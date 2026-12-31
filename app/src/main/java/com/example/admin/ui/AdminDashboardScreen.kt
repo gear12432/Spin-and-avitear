@@ -66,6 +66,8 @@ fun AdminDashboardScreen(
     onNavigate: (AdminSection) -> Unit,
     onSignInClick: () -> Unit,
     onRefreshClick: () -> Unit,
+    onSavePukaarRtp: (Double) -> Unit = {},
+    onShowError: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val metrics = listOf(
@@ -221,6 +223,16 @@ fun AdminDashboardScreen(
             QuickJumpCard("Promo Codes", "${uiState.promos.count { it.isActive }} Active", AdminColors.Purple, AdminColors.PurpleBorder, { onNavigate(AdminSection.ADD_PROMO_CODE) }, Modifier.weight(1f))
         }
 
+        // Live Pukaar 777 Revenue, RTP, Win/Loss & Daily/Monthly Reports
+        AdminPukaarReportsPanel(
+            totalUsers = uiState.totalUsers,
+            config = uiState.pukaarConfig,
+            spins = uiState.pukaarSpins,
+            auditLogs = uiState.adminAuditLogs,
+            onSaveRtpConfig = onSavePukaarRtp,
+            onShowError = onShowError,
+        )
+
         val pending = uiState.requests.filter { it.status == "PENDING" }.take(4)
         Text(
             text = "Pending Requests",
@@ -294,23 +306,23 @@ private fun DashboardStatCard(
 ) {
     Surface(
         modifier = modifier
-            .height(106.dp)
+            .height(144.dp)
             .testTag(testTag)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         color = AdminColors.Surface,
         border = BorderStroke(1.dp, AdminColors.Border),
         shadowElevation = 2.dp,
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(46.dp)
                     .clip(CircleShape)
                     .background(metric.softBg),
                 contentAlignment = Alignment.Center,
@@ -319,14 +331,14 @@ private fun DashboardStatCard(
                     imageVector = metric.icon,
                     contentDescription = metric.title,
                     tint = metric.accent,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(27.dp),
                 )
             }
             Text(
                 text = metric.value,
-                style = MaterialTheme.typography.titleMedium.copy(
+                style = MaterialTheme.typography.titleLarge.copy(
                     fontWeight = FontWeight.Black,
-                    fontSize = 15.sp,
+                    fontSize = 22.5.sp,
                     fontFeatureSettings = "tnum",
                 ),
                 color = AdminColors.TextPrimary,
@@ -335,9 +347,9 @@ private fun DashboardStatCard(
             )
             Text(
                 text = metric.title,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 9.5.sp,
-                    lineHeight = 11.sp,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 14.25.sp,
+                    lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                 ),
                 color = AdminColors.TextSecondary,

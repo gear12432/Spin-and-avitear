@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.FlightTakeoff
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -45,6 +46,7 @@ enum class AdminSection(
     APP_SETTING("App Setting", Icons.Rounded.Settings),
     APP_UPDATE("App Update", Icons.Rounded.SystemUpdate),
     ADD_MONEY("Add Money", Icons.Rounded.AddCard),
+    ADD_UPI("Add UPI", Icons.Rounded.QrCode2),
     WITHDRAWAL("Withdrawal", Icons.Rounded.AccountBalanceWallet),
     VIP("VIP", Icons.Rounded.WorkspacePremium),
     ADD_PROMO_CODE("Add Promo Code", Icons.Rounded.LocalOffer),

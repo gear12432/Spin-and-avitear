@@ -192,6 +192,58 @@ class LobbyViewModel : ViewModel() {
         _uiState.update { it.copy(soundEffectsEnabled = !it.soundEffectsEnabled) }
     }
 
+    fun toggleMusic() {
+        _uiState.update { it.copy(musicEnabled = !it.musicEnabled) }
+    }
+
+    fun setLanguage(language: String) {
+        if (language.isNotBlank()) {
+            _uiState.update { it.copy(selectedLanguage = language) }
+        }
+    }
+
+    fun deleteAllNotifications() {
+        _uiState.update { it.copy(notifications = emptyList()) }
+    }
+
+    fun claimGift(giftId: String): Long {
+        var reward = 0L
+        _uiState.update { state ->
+            state.copy(
+                giftItems = state.giftItems.map { item ->
+                    if (item.id == giftId && !item.isClaimed) {
+                        reward = item.rewardCoins
+                        item.copy(isClaimed = true)
+                    } else item
+                },
+            )
+        }
+        return reward
+    }
+
+    fun claimAllGifts(): Long {
+        var total = 0L
+        _uiState.update { state ->
+            state.copy(
+                giftItems = state.giftItems.map { item ->
+                    if (!item.isClaimed) {
+                        total += item.rewardCoins
+                        item.copy(isClaimed = true)
+                    } else item
+                },
+            )
+        }
+        return total
+    }
+
+    fun deleteAllGifts() {
+        _uiState.update { it.copy(giftItems = emptyList()) }
+    }
+
+    fun clearAllEvents() {
+        _uiState.update { it.copy(events = emptyList()) }
+    }
+
     fun updateDisplayName(name: String) {
         if (name.isNotBlank()) {
             _uiState.update { it.copy(displayName = name.trim()) }
@@ -221,18 +273,26 @@ class LobbyViewModel : ViewModel() {
             .mapNotNull { fs ->
                 val canonical = com.example.firebase.GameImageCodec.canonicalGameId(fs.id.trim())
                 if (canonical.isBlank() || !fs.visible) return@mapNotNull null
+                val codec = com.example.firebase.GameImageCodec
+                val isDedicatedGame = codec.isAndarBaharGame(canonical, fs.title) ||
+                    codec.isLotteryGame(canonical, fs.title, fs.category) ||
+                    codec.isAviatorGame(canonical, fs.title) ||
+                    codec.isTeenPattiGame(canonical, fs.title) ||
+                    codec.isColorGame(canonical, fs.title) ||
+                    codec.isPukarOrDiamond777Game(canonical, fs.title)
                 LobbyGame(
                     id = canonical,
                     title = fs.title.trim().ifBlank { "Game" },
                     category = mapCategory(fs.category),
                     maxMultiplier = fs.maxMultiplier.trim().ifBlank { "100x" },
                     subtitle = fs.notice.trim().ifBlank { "Live game managed by Admin" },
-                    imageRes = com.example.firebase.GameImageCodec.defaultDrawableForGame(canonical, fs.title),
+                    imageRes = codec.defaultDrawableForGame(canonical, fs.title, fs.category),
                     imageUrl = fs.imageUrl.trim(),
                     isHot = true,
                     isFavorite = canonical in currentFavorites,
                     isDownloaded = true,
-                    launchesLuckyWheel = (canonical == "spin_game"),
+                    launchesLuckyWheel = (canonical == "spin_game") && !isDedicatedGame,
+                    rawCategory = fs.category.trim(),
                 )
             }
             .sortedBy { it.title.lowercase() }

@@ -2,6 +2,7 @@ package com.example.ui.diamond777
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -35,16 +36,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
@@ -448,14 +453,26 @@ private fun PaytableBarRow(barLevel: Int, scoreText: String) {
 @Composable
 private fun PaytableMini7Group(label: String, tint: Color, value: String, modifier: Modifier = Modifier) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = label,
-            color = tint,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Black,
-            fontStyle = FontStyle.Italic,
-            maxLines = 1,
-        )
+        if (tint == Color(0xFFFF243D)) {
+            Image(
+                painter = painterResource(R.drawable.ic_pukaar_777),
+                contentDescription = "777 payout badge",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .height(16.dp)
+                    .fillMaxWidth(0.9f),
+            )
+        } else {
+            Image(
+                painter = painterResource(R.drawable.ic_pukaar_777),
+                contentDescription = "Blue 777 payout badge",
+                contentScale = ContentScale.Fit,
+                colorFilter = ColorFilter.tint(Color(0xFF42A5F5), blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop),
+                modifier = Modifier
+                    .height(16.dp)
+                    .fillMaxWidth(0.9f),
+            )
+        }
         DigitalScoreChip(value, Modifier.fillMaxWidth())
     }
 }
@@ -751,36 +768,52 @@ internal fun SlotSymbolCell(
 
 @Composable
 private fun GlossySevenSymbol(isRed: Boolean) {
-    val mainColors = if (isRed) {
-        listOf(Color(0xFFFF5E6C), Color(0xFFE6001E), Color(0xFF8C000E))
-    } else {
-        listOf(Color(0xFF7AB8FF), Color(0xFF1452EB), Color(0xFF0A1E7A))
-    }
-    val rimColor = if (isRed) Color(0xFFFFE066) else Color(0xFFE5F2FF)
-    Box(contentAlignment = Alignment.Center) {
-        // Thick 3D metallic shadow offset
-        Text(
-            text = "7",
-            fontSize = 62.sp,
-            fontWeight = FontWeight.Black,
-            fontStyle = FontStyle.Italic,
-            color = rimColor,
-            modifier = Modifier.padding(top = 2.dp, start = 2.dp),
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_pukaar_seven),
+            contentDescription = if (isRed) "Red 7" else "Blue 7",
+            contentScale = ContentScale.Fit,
+            colorFilter = if (isRed) null else ColorFilter.tint(Color(0xFF1F7BFF), blendMode = androidx.compose.ui.graphics.BlendMode.Modulate),
+            modifier = Modifier
+                .fillMaxHeight(0.96f)
+                .padding(vertical = 1.dp),
         )
-        Text(
-            text = "7",
-            fontSize = 60.sp,
-            fontWeight = FontWeight.Black,
-            fontStyle = FontStyle.Italic,
-            style = androidx.compose.ui.text.TextStyle(
-                brush = Brush.verticalGradient(mainColors),
-            ),
-        )
+        if (!isRed) {
+            // Subtle crisp blue rim overlay keeping bright sheen
+            Image(
+                painter = painterResource(R.drawable.ic_pukaar_seven),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                colorFilter = ColorFilter.tint(Color(0xFF42C8FF).copy(alpha = 0.55f), blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop),
+                modifier = Modifier
+                    .fillMaxHeight(0.96f)
+                    .padding(vertical = 1.dp),
+            )
+        }
     }
 }
 
 @Composable
 private fun GlossyBarSymbol(lines: Int, borderColor: Color, deepColor: Color) {
+    if (lines == 1) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.ic_pukaar_bar),
+                contentDescription = "BAR symbol",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth(0.96f)
+                    .fillMaxHeight(0.76f),
+            )
+        }
+        return
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth(0.92f)
@@ -789,24 +822,16 @@ private fun GlossyBarSymbol(lines: Int, borderColor: Color, deepColor: Color) {
                 Brush.verticalGradient(listOf(borderColor, deepColor, Color(0xFF050A06))),
             )
             .border(1.8.dp, borderColor, RoundedCornerShape(6.dp))
-            .padding(vertical = if (lines == 1) 8.dp else 4.dp, horizontal = 6.dp),
+            .padding(vertical = 4.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         repeat(lines) {
             Text(
                 text = "BAR",
-                color = Color(0xFF061A09).takeIf { lines == 1 } ?: Color.White,
-                fontSize = when (lines) {
-                    1 -> 20.sp
-                    2 -> 13.sp
-                    else -> 10.sp
-                },
-                lineHeight = when (lines) {
-                    1 -> 20.sp
-                    2 -> 13.sp
-                    else -> 10.sp
-                },
+                color = Color.White,
+                fontSize = if (lines == 2) 13.sp else 10.sp,
+                lineHeight = if (lines == 2) 13.sp else 10.sp,
                 fontWeight = FontWeight.Black,
                 letterSpacing = 1.sp,
             )

@@ -21,17 +21,14 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -52,7 +49,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.admin.data.AdminConfigEntity
 import com.example.admin.data.AdminPromoEntity
-import com.example.admin.data.AdminVipEntity
 import com.example.ui.util.CurrencyFormatter
 
 @Composable
@@ -312,117 +308,6 @@ fun AdminAppUpdateScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-fun AdminVipScreen(
-    tiers: List<AdminVipEntity>,
-    onUpdateTier: (AdminVipEntity) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var editingTier by remember { mutableStateOf<AdminVipEntity?>(null) }
-
-    LazyColumn(
-        modifier = modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item {
-            Text("VIP Tiers & Daily Bonus", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = AdminColors.TextPrimary)
-        }
-        if (tiers.isEmpty()) {
-            item {
-                Surface(shape = RoundedCornerShape(16.dp), color = AdminColors.Surface, border = BorderStroke(1.dp, AdminColors.Border), modifier = Modifier.fillMaxWidth()) {
-                    Text("No VIP tiers in Firestore yet.", color = AdminColors.TextMuted, modifier = Modifier.padding(18.dp))
-                }
-            }
-        } else {
-            items(tiers, key = { it.level }) { tier ->
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = AdminColors.Surface,
-                    border = BorderStroke(1.dp, AdminColors.Border),
-                    shadowElevation = 1.dp,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(Icons.Rounded.WorkspacePremium, contentDescription = tier.title, tint = AdminColors.Amber, modifier = Modifier.size(28.dp))
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("VIP ${tier.level} • ${tier.title}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = AdminColors.TextPrimary)
-                            Text(
-                                text = "Min Points: ${tier.minPoints}  |  Daily Bonus: ${CurrencyFormatter.formatRupees(tier.dailyBonus)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AdminColors.TextSecondary,
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = { editingTier = tier },
-                            border = BorderStroke(1.dp, AdminColors.BlueBorder),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("edit_vip_${tier.level}"),
-                        ) {
-                            Icon(Icons.Rounded.Edit, contentDescription = null, tint = AdminColors.Blue, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.size(4.dp))
-                            Text("Edit", color = AdminColors.Blue, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        }
-        item { Spacer(modifier = Modifier.height(12.dp)) }
-    }
-
-    editingTier?.let { tier ->
-        var minPoints by remember { mutableStateOf(tier.minPoints.toString()) }
-        var dailyBonus by remember { mutableStateOf(tier.dailyBonus.toString()) }
-        AlertDialog(
-            onDismissRequest = { editingTier = null },
-            containerColor = AdminColors.Surface,
-            title = { Text("Edit VIP ${tier.level}", color = AdminColors.TextPrimary, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = minPoints,
-                        onValueChange = { minPoints = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Min Points Required") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        colors = adminTextFieldColors(),
-                    )
-                    OutlinedTextField(
-                        value = dailyBonus,
-                        onValueChange = { dailyBonus = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Daily Bonus (₹)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        colors = adminTextFieldColors(),
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onUpdateTier(
-                            tier.copy(
-                                minPoints = minPoints.toLongOrNull() ?: tier.minPoints,
-                                dailyBonus = dailyBonus.toLongOrNull() ?: tier.dailyBonus,
-                            ),
-                        )
-                        editingTier = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = AdminColors.Emerald, contentColor = Color.White),
-                ) { Text("Save", fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingTier = null }) { Text("Cancel", color = AdminColors.TextSecondary) }
-            },
-        )
     }
 }
 

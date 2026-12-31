@@ -47,6 +47,7 @@ import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldDeep
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.WheelSlicePalettes
+import com.example.firebase.FsSpinWheelItem
 import com.example.ui.viewmodel.SpinAnimationRequest
 import com.example.ui.viewmodel.SpinWinViewModel
 import com.example.ui.viewmodel.WHEEL_MULTIPLIERS
@@ -63,7 +64,9 @@ fun SpinWheel(
     hapticsEnabled: Boolean,
     onSpinFinished: (SpinAnimationRequest) -> Unit,
     modifier: Modifier = Modifier,
+    wheelItems: List<FsSpinWheelItem> = emptyList(),
 ) {
+    val activeSliceCount = if (wheelItems.isNotEmpty()) wheelItems.size else WHEEL_MULTIPLIERS.size
     val rotationAnim = remember { Animatable(0f) }
     val pointerKick = remember { Animatable(0f) }
     var lastSliceIndex by remember { mutableIntStateOf(0) }
@@ -100,15 +103,15 @@ fun SpinWheel(
     // Launch smooth physics-based wheel deceleration when a new spinRequest arrives
     LaunchedEffect(spinRequest?.id) {
         val req = spinRequest ?: return@LaunchedEffect
-        lastSliceIndex = SpinWinViewModel.getSliceIndexUnderPointer(rotationAnim.value)
+        lastSliceIndex = SpinWinViewModel.getSliceIndexUnderPointer(rotationAnim.value, activeSliceCount)
         rotationAnim.animateTo(
             targetValue = req.targetRotationDegrees,
             animationSpec = tween(
-                durationMillis = 4200,
+                durationMillis = 10_000,
                 easing = SpinDecelerationEasing,
             ),
         ) {
-            val idx = SpinWinViewModel.getSliceIndexUnderPointer(value)
+            val idx = SpinWinViewModel.getSliceIndexUnderPointer(value, activeSliceCount)
             if (idx != lastSliceIndex) {
                 lastSliceIndex = idx
                 if (hapticsEnabled) {
@@ -171,7 +174,7 @@ fun SpinWheel(
             val outerRadius = canvasSize * 0.46f
             val wheelRadius = outerRadius * 0.89f
             val innerHubRadius = wheelRadius * 0.24f
-            val sliceCount = WHEEL_MULTIPLIERS.size
+            val sliceCount = activeSliceCount.coerceAtLeast(1)
             val sweepAngle = 360f / sliceCount
 
             // 1. Soft Ambient Halo Glow behind the wheel
@@ -220,13 +223,31 @@ fun SpinWheel(
                 val wheelArcSize = Size(wheelRadius * 2f, wheelRadius * 2f)
 
                 for (i in 0 until sliceCount) {
+                    val remoteItem = wheelItems.getOrNull(i)
                     val palette = WheelSlicePalettes[i % WheelSlicePalettes.size]
+                    val parsedBaseColor = remoteItem?.let {
+                        runCatching { Color(android.graphics.Color.parseColor(it.colorHex.trim())) }.getOrNull()
+                    }
+                    val innerColor = parsedBaseColor?.let {
+                        Color(
+                            red = (it.red * 1.18f).coerceAtMost(1f),
+                            green = (it.green * 1.18f).coerceAtMost(1f),
+                            blue = (it.blue * 1.18f).coerceAtMost(1f),
+                            alpha = 1f,
+                        )
+                    } ?: palette.inner
+                    val outerColor = parsedBaseColor ?: palette.outer
+                    val sliceTextColor = if (parsedBaseColor != null) {
+                        val lum = parsedBaseColor.red * 0.299f + parsedBaseColor.green * 0.587f + parsedBaseColor.blue * 0.114f
+                        if (lum > 0.62f) Color(0xFF0F172A) else Color.White
+                    } else palette.text
+                    val sliceNumber = remoteItem?.number ?: WHEEL_MULTIPLIERS[i % WHEEL_MULTIPLIERS.size]
                     val startAngle = -90f + i * sweepAngle
 
                     // Jewel-tone radial gradient slice
                     drawArc(
                         brush = Brush.radialGradient(
-                            colors = listOf(palette.inner, palette.outer),
+                            colors = listOf(innerColor, outerColor),
                             center = center,
                             radius = wheelRadius,
                         ),
@@ -265,19 +286,19 @@ fun SpinWheel(
                     val midRad = (midAngleDeg * PI / 180.0)
                     val tx = center.x + (textRadius * cos(midRad)).toFloat()
                     val ty = center.y + (textRadius * sin(midRad)).toFloat()
-                    val label = "${WHEEL_MULTIPLIERS[i]}×"
+                    val label = "${sliceNumber}×"
 
                     drawContext.canvas.nativeCanvas.save()
                     drawContext.canvas.nativeCanvas.translate(tx, ty)
                     drawContext.canvas.nativeCanvas.rotate(midAngleDeg + 90f)
 
-                    val textSizePx = wheelRadius * 0.24f
+                    val textSizePx = wheelRadius * (if (sliceCount > 10) 0.19f else 0.24f)
                     slicePaint.textSize = textSizePx
-                    slicePaint.color = palette.text.toArgb()
+                    slicePaint.color = sliceTextColor.toArgb()
                     shadowTextPaint.textSize = textSizePx
 
                     val baselineOffset = (slicePaint.descent() + slicePaint.ascent()) / 2f
-                    if (palette.text == Color.White) {
+                    if (sliceTextColor == Color.White) {
                         drawContext.canvas.nativeCanvas.drawText(
                             label,
                             0f,
@@ -292,8 +313,8 @@ fun SpinWheel(
                         slicePaint,
                     )
 
-                    // Tiny star accent under 9× jackpot slice
-                    if (WHEEL_MULTIPLIERS[i] == 9) {
+                    // Tiny star accent under top multiplier slice
+                    if (sliceNumber == 9) {
                         drawStar(
                             cx = 0f,
                             cy = textSizePx * 0.62f,

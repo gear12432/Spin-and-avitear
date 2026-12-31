@@ -53,6 +53,11 @@ service cloud.firestore {
              data.amount is int && data.amount > 0 && data.amount <= 10000000 &&
              data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
              (!('note' in data) || data.note == null || (data.note is string && data.note.size() <= 240)) &&
+             (!('utrNumber' in data) || data.utrNumber == null || (data.utrNumber is string && data.utrNumber.size() <= 80)) &&
+             (!('proofImageData' in data) || data.proofImageData == null || (data.proofImageData is string && data.proofImageData.size() <= 350000)) &&
+             (!('upiId' in data) || data.upiId == null || (data.upiId is string && data.upiId.size() <= 120)) &&
+             (!('mobileVerified' in data) || data.mobileVerified is bool) &&
+             (!('dateTime' in data) || data.dateTime == null || (data.dateTime is string && data.dateTime.size() <= 60)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
     }
@@ -173,7 +178,7 @@ service cloud.firestore {
                        incoming().userId == request.auth.uid &&
                        incoming().status == 'PENDING' &&
                        incoming().keys().hasAll(['userId', 'userName', 'type', 'amount', 'status', 'createdAt']) &&
-                       incoming().keys().hasOnly(['userId', 'userName', 'type', 'amount', 'status', 'note', 'createdAt', 'updatedAt']);
+                       incoming().keys().hasOnly(['userId', 'userName', 'type', 'amount', 'status', 'note', 'utrNumber', 'proofImageData', 'upiId', 'mobileVerified', 'dateTime', 'createdAt', 'updatedAt']);
 
       allow update: if isAdmin() &&
                        isValidId(requestId) &&
@@ -252,12 +257,29 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    function isValidUpiConfig(data) {
+      return (!('upiId' in data) || data.upiId == null || (data.upiId is string && data.upiId.size() <= 120)) &&
+             (!('mobileNumber' in data) || data.mobileNumber == null || (data.mobileNumber is string && data.mobileNumber.size() <= 20)) &&
+             (!('payeeName' in data) || data.payeeName == null || (data.payeeName is string && data.payeeName.size() <= 80)) &&
+             (!('qrImageData' in data) || data.qrImageData == null || (data.qrImageData is string && data.qrImageData.size() <= 350000)) &&
+             (!('quickAmounts' in data) || data.quickAmounts == null || (data.quickAmounts is list && data.quickAmounts.size() <= 30)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    // Live Admin UPI Payment Details (public read for User Payment QR screen, admin-only write)
+    match /upi_config/{configId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() && isValidId(configId) && isValidUpiConfig(incoming());
+      allow delete: if false;
+    }
+
     function isValidAviatorControl(data) {
       return data.autoSmallEnabled is bool &&
              data.sequenceCsv is string && data.sequenceCsv.size() <= 350000 &&
              data.sequenceCount is int && data.sequenceCount >= 0 && data.sequenceCount <= 20000 &&
              data.manualCrashOverride is number && data.manualCrashOverride >= 0 && data.manualCrashOverride <= 10000 &&
              data.manualCrashToken is int && data.manualCrashToken >= 0 &&
+             (!('instantCrashToken' in data) || (data.instantCrashToken is int && data.instantCrashToken >= 0)) &&
              (!('fileName' in data) || data.fileName == null || (data.fileName is string && data.fileName.size() <= 160)) &&
              (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
     }
@@ -278,7 +300,16 @@ service cloud.firestore {
              (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
     }
 
-    // Admin Aviator Real-Time Controls (Auto Small sequence + manual crash override)
+    function isValidSpinWheelItem(data) {
+      return data.number is int && data.number >= 0 && data.number <= 9999 &&
+             data.colorName is string && data.colorName.size() >= 1 && data.colorName.size() <= 40 &&
+             data.colorHex is string && data.colorHex.size() >= 4 && data.colorHex.size() <= 16 &&
+             data.sortOrder is int && data.sortOrder >= 0 &&
+             (!('createdAt' in data) || (data.createdAt is timestamp && data.createdAt <= request.time)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    // Admin Aviator Real-Time Controls (Auto Small sequence + manual/instant crash override)
     match /aviator_control/{docId} {
       allow get, list: if isSignedIn();
       allow create, update: if isAdmin() && isValidId(docId) && isValidAviatorControl(incoming());
@@ -301,6 +332,99 @@ service cloud.firestore {
                                isValidAviatorBet(incoming()) &&
                                incoming().userId == request.auth.uid;
       allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // Spin Wheel Live Items (Number + Color managed by Admin, loaded live in User app)
+    match /spin_wheel_items/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(itemId) && isValidSpinWheelItem(incoming());
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    function isValidPukaarConfig(data) {
+      return data.targetRtpPercent is number && data.targetRtpPercent >= 70 && data.targetRtpPercent <= 98 &&
+             data.houseEdgePercent is number && data.houseEdgePercent >= 2 && data.houseEdgePercent <= 30 &&
+             (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 120)) &&
+             (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidPukaarSpin(data) {
+      return data.txId is string && data.txId.size() > 0 && data.txId.size() <= 128 &&
+             data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+             data.betAmount is int && data.betAmount >= 0 && data.betAmount <= 1000000 &&
+             data.reelGrid is string && data.reelGrid.size() <= 240 &&
+             data.winningPayline is string && data.winningPayline.size() <= 24 &&
+             data.winningLabel is string && data.winningLabel.size() <= 40 &&
+             data.multiplier is string && data.multiplier.size() <= 20 &&
+             data.winningAmount is int && data.winningAmount >= 0 &&
+             data.finalBalance is int && data.finalBalance >= 0 &&
+             data.isFreeRespin is bool &&
+             data.configuredRtp is number && data.configuredRtp >= 70 && data.configuredRtp <= 98 &&
+             data.status in ['WIN', 'LOSS'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidWalletTransaction(data) {
+      return data.txId is string && data.txId.size() > 0 && data.txId.size() <= 128 &&
+             data.spinTxId is string && data.spinTxId.size() > 0 && data.spinTxId.size() <= 128 &&
+             data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+             data.type in ['BET_DEBIT', 'WIN_CREDIT'] &&
+             data.amount is int && data.amount > 0 &&
+             data.balanceAfter is int && data.balanceAfter >= 0 &&
+             data.gameName is string && data.gameName.size() <= 60 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.adminUid is string && data.adminUid.size() > 0 && data.adminUid.size() <= 128 &&
+             data.adminEmail is string && data.adminEmail.size() <= 120 &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+             data.previousValue is string && data.previousValue.size() <= 200 &&
+             data.newValue is string && data.newValue.size() <= 200 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // Disclosed global Pukaar RTP / House Edge config (public read-only, admin-only write)
+    match /pukaar_config/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(configId) && isValidPukaarConfig(incoming());
+      allow delete: if false;
+    }
+
+    // Immutable Pukaar spin history (prevents updates & duplicate payouts)
+    match /pukaar_spins/{txId} {
+      allow get: if isValidId(txId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(txId) &&
+                       isSignedIn() &&
+                       isValidPukaarSpin(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().txId == txId;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Immutable double-entry wallet ledger for Pukaar bets & payouts
+    match /wallet_transactions/{txId} {
+      allow get: if isValidId(txId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(txId) &&
+                       isSignedIn() &&
+                       isValidWalletTransaction(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().txId == txId;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Immutable Admin configuration audit trail
+    match /admin_audit_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidAdminAuditLog(incoming()) && incoming().adminUid == request.auth.uid;
+      allow update, delete: if false;
     }
   }
 }

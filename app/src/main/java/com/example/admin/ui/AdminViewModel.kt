@@ -12,13 +12,23 @@ import com.example.admin.data.AdminRequestEntity
 import com.example.admin.data.AdminSliderEntity
 import com.example.admin.data.AdminUserEntity
 import com.example.admin.data.AdminVipEntity
+import com.example.firebase.FsAdminAuditLog
 import com.example.firebase.FsAppConfig
 import com.example.firebase.FsAviatorActiveBet
 import com.example.firebase.FsAviatorControl
 import com.example.firebase.FsAviatorLiveState
 import com.example.firebase.FsGameConfig
 import com.example.firebase.FsGameHistory
+import com.example.firebase.FsPukaarConfig
+import com.example.firebase.FsPukaarSpinRecord
+import com.example.firebase.FsSpinGameSetting
+import com.example.firebase.FsSpinWheelItem
 import com.example.firebase.FsSupportChat
+import com.example.firebase.FsUpiConfig
+import com.example.firebase.FsWalletRequest
+import com.example.firebase.InviteRewardConfig
+import com.example.firebase.RewardTodayRule
+import com.example.firebase.RewardsTodayConfig
 import com.example.firebase.Spin567FirestoreRepository
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -67,6 +77,15 @@ data class AdminUiState(
     val aviatorControl: FsAviatorControl = FsAviatorControl(),
     val aviatorLiveState: FsAviatorLiveState? = null,
     val aviatorActiveBets: List<FsAviatorActiveBet> = emptyList(),
+    val spinWheelItems: List<FsSpinWheelItem> = emptyList(),
+    val spinGameSetting: FsSpinGameSetting = FsSpinGameSetting(),
+    val pukaarConfig: FsPukaarConfig = FsPukaarConfig(),
+    val pukaarSpins: List<FsPukaarSpinRecord> = emptyList(),
+    val adminAuditLogs: List<FsAdminAuditLog> = emptyList(),
+    val upiConfig: FsUpiConfig = FsUpiConfig(),
+    val rewardsTodayConfig: RewardsTodayConfig = RewardsTodayConfig(),
+    val inviteRewardConfig: InviteRewardConfig = InviteRewardConfig(),
+    val requestDetails: Map<Long, FsWalletRequest> = emptyMap(),
 ) {
     val totalUsers: Int get() = users.count { it.role == "USER" }
     val totalAdmins: Int get() = users.count { it.role == "ADMIN" }
@@ -125,8 +144,10 @@ class AdminViewModel(
         ),
     )
 
-    private val userDocIds = mutableMapOf<Long, String>()
-    private val userWinBalancesByDocId = mutableMapOf<String, Long>()
+    @Volatile
+    private var userDocIds: Map<Long, String> = emptyMap()
+    @Volatile
+    private var userWinBalancesByDocId: Map<String, Long> = emptyMap()
     private val requestDocIds = mutableMapOf<Long, String>()
     private val sliderDocIds = mutableMapOf<Long, String>()
     private val chatDocIds = mutableMapOf<Long, String>()
@@ -138,6 +159,15 @@ class AdminViewModel(
     private val _aviatorControl = MutableStateFlow(FsAviatorControl())
     private val _aviatorLiveState = MutableStateFlow<FsAviatorLiveState?>(null)
     private val _aviatorActiveBets = MutableStateFlow<List<FsAviatorActiveBet>>(emptyList())
+    private val _spinWheelItems = MutableStateFlow<List<FsSpinWheelItem>>(emptyList())
+    private val _spinGameSetting = MutableStateFlow(FsSpinGameSetting())
+    private val _pukaarConfig = MutableStateFlow(FsPukaarConfig())
+    private val _pukaarSpins = MutableStateFlow<List<FsPukaarSpinRecord>>(emptyList())
+    private val _adminAuditLogs = MutableStateFlow<List<FsAdminAuditLog>>(emptyList())
+    private val _upiConfig = MutableStateFlow(FsUpiConfig())
+    private val _rewardsTodayConfig = MutableStateFlow(RewardsTodayConfig())
+    private val _inviteRewardConfig = MutableStateFlow(InviteRewardConfig())
+    private val _requestDetails = MutableStateFlow<Map<Long, FsWalletRequest>>(emptyMap())
 
     private var syncJob: Job? = null
     private var userDetailJob: Job? = null
@@ -147,6 +177,37 @@ class AdminViewModel(
         // Purge any leftover Room demo rows from earlier installs immediately
         viewModelScope.launch {
             runCatching { repository.clearAllLegacyDemoData() }
+        }
+
+        // Stream live UPI config immediately (public read) so Add UPI input boxes always stay synced in real time
+        if (firestoreRepository != null) {
+            viewModelScope.launch {
+                firestoreRepository.observeUpiConfig()
+                    .catch { e ->
+                        if (e is CancellationException && e.cause == null) throw e
+                    }
+                    .collect { upi ->
+                        _upiConfig.value = upi
+                    }
+            }
+            viewModelScope.launch {
+                firestoreRepository.observeRewardsTodayConfig()
+                    .catch { e ->
+                        if (e is CancellationException && e.cause == null) throw e
+                    }
+                    .collect { cfg ->
+                        _rewardsTodayConfig.value = cfg
+                    }
+            }
+            viewModelScope.launch {
+                firestoreRepository.observeInviteRewardConfig()
+                    .catch { e ->
+                        if (e is CancellationException && e.cause == null) throw e
+                    }
+                    .collect { cfg ->
+                        _inviteRewardConfig.value = cfg
+                    }
+            }
         }
 
         // Listen to Firebase Auth state dynamically if Firebase is configured
@@ -210,15 +271,27 @@ class AdminViewModel(
                 UserDetailData(docId, history, chats)
             }
 
-            val aviatorFlow = combine(
+            val aviatorInnerFlow = combine(
                 _aviatorControl,
                 _aviatorLiveState,
                 _aviatorActiveBets,
-            ) { control, live, bets ->
-                AviatorRealtimeData(control, live, bets)
+                _spinWheelItems,
+                _spinGameSetting,
+            ) { control, live, bets, spinItems, spinSetting ->
+                AviatorRealtimeData(control, live, bets, spinItems, spinSetting)
             }
+            val pukaarFlow = combine(
+                _pukaarConfig,
+                _pukaarSpins,
+                _adminAuditLogs,
+                combine(_upiConfig, _rewardsTodayConfig, _inviteRewardConfig) { u, r, inv -> Triple(u, r, inv) },
+                _requestDetails,
+            ) { cfg, spins, logs, (upiCfg, rtCfg, invCfg), reqDetails ->
+                ExtraCloudData(cfg, spins, logs, upiCfg, rtCfg, invCfg, reqDetails)
+            }
+            val aviatorFlow = combine(aviatorInnerFlow, pukaarFlow) { av, extra -> av to extra }
 
-            combine(coreFlow, metaFlow, statusFlow, userDetailFlow, aviatorFlow) { core, meta, status, detail, aviator ->
+            combine(coreFlow, metaFlow, statusFlow, userDetailFlow, aviatorFlow) { core, meta, status, detail, (aviator, extra) ->
                 val resolvedUser = if (detail.docId.isNotBlank()) {
                     val localId = userDocIds.entries.firstOrNull { it.value == detail.docId }?.key
                     core.users.firstOrNull { it.id == localId }
@@ -249,6 +322,15 @@ class AdminViewModel(
                     aviatorControl = aviator.control,
                     aviatorLiveState = aviator.liveState,
                     aviatorActiveBets = aviator.activeBets,
+                    spinWheelItems = aviator.spinWheelItems,
+                    spinGameSetting = aviator.spinGameSetting,
+                    pukaarConfig = extra.pukaarConfig,
+                    pukaarSpins = extra.pukaarSpins,
+                    adminAuditLogs = extra.auditLogs,
+                    upiConfig = extra.upiConfig,
+                    rewardsTodayConfig = extra.rewardsTodayConfig,
+                    inviteRewardConfig = extra.inviteRewardConfig,
+                    requestDetails = extra.requestDetails,
                 )
             }.collect { combined ->
                 _uiState.value = combined
@@ -269,8 +351,8 @@ class AdminViewModel(
         userDetailJob?.cancel()
         userDetailJob = null
         _cloudLive.value = false
-        userDocIds.clear()
-        userWinBalancesByDocId.clear()
+        userDocIds = emptyMap()
+        userWinBalancesByDocId = emptyMap()
         _selectedUserDocId.value = ""
         _selectedUserGameHistory.value = emptyList()
         _selectedUserChats.value = emptyList()
@@ -290,6 +372,10 @@ class AdminViewModel(
         _aviatorControl.value = FsAviatorControl()
         _aviatorLiveState.value = null
         _aviatorActiveBets.value = emptyList()
+        _spinWheelItems.value = emptyList()
+        _pukaarConfig.value = FsPukaarConfig()
+        _pukaarSpins.value = emptyList()
+        _adminAuditLogs.value = emptyList()
     }
 
     private fun startFirestoreRealtimeSync() {
@@ -306,14 +392,14 @@ class AdminViewModel(
                 remote.observeAllUsersForAdmin()
                     .catch { e -> handleCloudStreamError(e, "users") }
                     .collect { docs ->
-                        userDocIds.clear()
-                        userWinBalancesByDocId.clear()
-                        _cloudUsers.value = docs.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                        val nextDocIds = LinkedHashMap<Long, String>()
+                        val nextWinBalances = LinkedHashMap<String, Long>()
+                        val mappedUsers = docs.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
                             .mapIndexed { idx, fs ->
                                 val localId = (idx + 1).toLong()
                                 val key = fs.userId.ifBlank { localId.toString() }
-                                userDocIds[localId] = key
-                                userWinBalancesByDocId[key] = fs.winBalance
+                                nextDocIds[localId] = key
+                                nextWinBalances[key] = fs.winBalance
                                 AdminUserEntity(
                                     id = localId,
                                     name = fs.name.ifBlank { "Player 567" },
@@ -326,6 +412,9 @@ class AdminViewModel(
                                     joinedAt = fs.createdAt?.toDate()?.time ?: System.currentTimeMillis(),
                                 )
                             }
+                        userDocIds = nextDocIds
+                        userWinBalancesByDocId = nextWinBalances
+                        _cloudUsers.value = mappedUsers
                         _cloudLive.value = true
                         _cloudError.value = ""
                     }
@@ -359,10 +448,12 @@ class AdminViewModel(
                     .catch { e -> handleCloudStreamError(e, "requests") }
                     .collect { docs ->
                         requestDocIds.clear()
+                        val detailsMap = LinkedHashMap<Long, FsWalletRequest>()
                         _cloudRequests.value = docs.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
                             .mapIndexed { idx, fs ->
                                 val localId = (idx + 1).toLong()
                                 requestDocIds[localId] = fs.id
+                                detailsMap[localId] = fs
                                 AdminRequestEntity(
                                     id = localId,
                                     userId = 0L,
@@ -374,6 +465,7 @@ class AdminViewModel(
                                     createdAt = fs.createdAt?.toDate()?.time ?: System.currentTimeMillis(),
                                 )
                             }
+                        _requestDetails.value = detailsMap
                         _cloudLive.value = true
                     }
             }
@@ -481,6 +573,16 @@ class AdminViewModel(
             }
 
             launch {
+                remote.observeUpiConfig()
+                    .catch { e ->
+                        if (e is CancellationException && e.cause == null) throw e
+                    }
+                    .collect { upi ->
+                        _upiConfig.value = upi
+                    }
+            }
+
+            launch {
                 remote.observeAviatorControl()
                     .catch { e ->
                         if (e is CancellationException && e.cause == null) throw e
@@ -507,6 +609,50 @@ class AdminViewModel(
                     }
                     .collect { list ->
                         _aviatorActiveBets.value = list
+                    }
+            }
+
+            launch {
+                remote.observePukaarConfig()
+                    .catch { e ->
+                        if (e is CancellationException && e.cause == null) throw e
+                    }
+                    .collect { cfg -> _pukaarConfig.value = cfg }
+            }
+
+            launch {
+                remote.observeAllPukaarSpinsForAdmin()
+                    .catch { e ->
+                        if (e is CancellationException && e.cause == null) throw e
+                    }
+                    .collect { spins -> _pukaarSpins.value = spins }
+            }
+
+            launch {
+                remote.observeAdminAuditLogsForAdmin()
+                    .catch { e ->
+                        if (e is CancellationException && e.cause == null) throw e
+                    }
+                    .collect { logs -> _adminAuditLogs.value = logs }
+            }
+
+            launch {
+                remote.observeSpinWheelItems()
+                    .catch { e ->
+                        if (e is CancellationException && e.cause == null) throw e
+                    }
+                    .collect { list ->
+                        _spinWheelItems.value = list
+                    }
+            }
+
+            launch {
+                remote.observeSpinGameSetting()
+                    .catch { e ->
+                        if (e is CancellationException && e.cause == null) throw e
+                    }
+                    .collect { setting ->
+                        _spinGameSetting.value = setting
                     }
             }
         }
@@ -758,27 +904,21 @@ class AdminViewModel(
 
     fun creditOrDebitUserBalance(user: AdminUserEntity, amount: Long, isCredit: Boolean) {
         if (amount <= 0L) return
-        val nextBalance = if (isCredit) {
-            user.balance + amount
-        } else {
-            (user.balance - amount).coerceAtLeast(0L)
-        }
         val remote = requireCloudReady() ?: return
         val remoteId = userDocIds[user.id] ?: return
         viewModelScope.launch {
-            val res = remote.updateUserForAdmin(
+            val res = remote.adjustUserBalanceForAdmin(
                 userId = remoteId,
-                name = user.name,
-                mobile = user.phone.substringBefore(" • "),
-                currentBalance = nextBalance,
-                vipLevel = user.vipLevel,
-                role = user.role,
-                active = user.isActive,
-                blocked = user.isBlocked,
+                amount = amount,
+                isCredit = isCredit,
             )
             if (res.isSuccess) {
+                val serverNextBalance = res.getOrThrow()
+                _cloudUsers.value = _cloudUsers.value.map { existing ->
+                    if (userDocIds[existing.id] == remoteId) existing.copy(balance = serverNextBalance) else existing
+                }
                 val verb = if (isCredit) "Credited ₹$amount to" else "Debited ₹$amount from"
-                _messages.emit("$verb ${user.name}'s wallet")
+                _messages.emit("$verb ${user.name}'s wallet (Now ₹$serverNextBalance)")
             } else {
                 _messages.emit("Update failed: ${res.exceptionOrNull()?.localizedMessage ?: "Permission denied"}")
             }
@@ -1045,6 +1185,7 @@ class AdminViewModel(
                 sequenceCount = nextCount,
                 manualCrashOverride = current.manualCrashOverride,
                 manualCrashToken = current.manualCrashToken,
+                instantCrashToken = current.instantCrashToken,
                 fileName = nextFile,
             )
             if (res.isSuccess) {
@@ -1067,12 +1208,35 @@ class AdminViewModel(
                 sequenceCount = current.sequenceCount,
                 manualCrashOverride = safeMult,
                 manualCrashToken = nextToken,
+                instantCrashToken = current.instantCrashToken,
                 fileName = current.fileName,
             )
             if (res.isSuccess) {
                 _messages.emit("Crash override ${String.format(java.util.Locale.US, "%.2fx", safeMult)} sent live!")
             } else {
                 _messages.emit("Failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check Firestore rules"}")
+            }
+        }
+    }
+
+    fun triggerAviatorInstantCrash() {
+        val remote = requireCloudReady() ?: return
+        val current = _aviatorControl.value
+        val nextInstantToken = current.instantCrashToken + 1L
+        viewModelScope.launch {
+            val res = remote.saveAviatorControlForAdmin(
+                autoSmallEnabled = current.autoSmallEnabled,
+                sequenceCsv = current.sequenceCsv,
+                sequenceCount = current.sequenceCount,
+                manualCrashOverride = current.manualCrashOverride,
+                manualCrashToken = current.manualCrashToken,
+                instantCrashToken = nextInstantToken,
+                fileName = current.fileName,
+            )
+            if (res.isSuccess) {
+                _messages.emit("Instant CRASH signal sent to live Aviator game!")
+            } else {
+                _messages.emit("Crash failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check Firestore rules"}")
             }
         }
     }
@@ -1087,6 +1251,7 @@ class AdminViewModel(
                 sequenceCount = current.sequenceCount,
                 manualCrashOverride = 0.0,
                 manualCrashToken = current.manualCrashToken,
+                instantCrashToken = current.instantCrashToken,
                 fileName = current.fileName,
             )
             if (res.isSuccess) {
@@ -1107,6 +1272,7 @@ class AdminViewModel(
                 sequenceCount = count,
                 manualCrashOverride = current.manualCrashOverride,
                 manualCrashToken = current.manualCrashToken,
+                instantCrashToken = current.instantCrashToken,
                 fileName = fileName,
             )
             if (res.isSuccess) {
@@ -1116,6 +1282,177 @@ class AdminViewModel(
             }
         }
     }
+
+    fun addSpinWheelItem(number: Int, colorName: String, colorHex: String) {
+        val remote = requireCloudReady() ?: return
+        val nextOrder = (_spinWheelItems.value.maxOfOrNull { it.sortOrder } ?: -1) + 1
+        viewModelScope.launch {
+            val res = remote.addSpinWheelItemForAdmin(number, colorName, colorHex, nextOrder)
+            if (res.isSuccess) {
+                _messages.emit("Saved #$number ($colorName) live to User Spin Game!")
+            } else {
+                _messages.emit("Save failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check Firestore rules"}")
+            }
+        }
+    }
+
+    fun updateSpinWheelItem(item: FsSpinWheelItem, number: Int, colorName: String, colorHex: String) {
+        val remote = requireCloudReady() ?: return
+        viewModelScope.launch {
+            val res = remote.updateSpinWheelItemForAdmin(item.id, number, colorName, colorHex, item.sortOrder)
+            if (res.isSuccess) {
+                _messages.emit("Updated #$number ($colorName) live!")
+            } else {
+                _messages.emit("Update failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check Firestore rules"}")
+            }
+        }
+    }
+
+    fun deleteSpinWheelItem(item: FsSpinWheelItem) {
+        val remote = requireCloudReady() ?: return
+        viewModelScope.launch {
+            val res = remote.deleteSpinWheelItemForAdmin(item.id)
+            if (res.isSuccess) {
+                _messages.emit("Deleted #${item.number} (${item.colorName})")
+            } else {
+                _messages.emit("Delete failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check Firestore rules"}")
+            }
+        }
+    }
+
+    fun savePukaarRtpConfig(targetRtpPercent: Double) {
+        val remote = requireCloudReady() ?: return
+        viewModelScope.launch {
+            val res = remote.savePukaarConfigForAdmin(
+                targetRtpPercent = targetRtpPercent,
+                adminEmail = _adminEmail.value.ifBlank { "admin" },
+            )
+            if (res.isSuccess) {
+                val edge = 100.0 - targetRtpPercent.coerceIn(70.0, 98.0)
+                _messages.emit("Pukaar global RTP updated to ${String.format(java.util.Locale.US, "%.1f", targetRtpPercent)}% (House Edge ${String.format(java.util.Locale.US, "%.1f", edge)}%) & logged!")
+            } else {
+                _messages.emit("RTP update failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check Firestore rules"}")
+            }
+        }
+    }
+
+    fun saveSpinGameSetting(mode: String, randomMin: Int, randomMax: Int) {
+        val remote = requireCloudReady() ?: return
+        viewModelScope.launch {
+            val res = remote.saveSpinGameSettingForAdmin(mode, randomMin, randomMax)
+            if (res.isSuccess) {
+                val safeMode = if (mode.equals("AUTO", ignoreCase = true)) "AUTO" else "MANUAL"
+                _messages.emit("Spin Game Setting saved: $safeMode ($randomMin–$randomMax)")
+            } else {
+                _messages.emit("Setting save failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check Firestore rules"}")
+            }
+        }
+    }
+
+    fun saveUpiConfig(
+        upiId: String,
+        mobileNumber: String,
+        qrImageData: String,
+        payeeName: String = "Spin 567",
+    ) {
+        val remote = requireCloudReady() ?: return
+        viewModelScope.launch {
+            val res = remote.saveUpiConfigForAdmin(
+                upiId = upiId,
+                mobileNumber = mobileNumber,
+                qrImageData = qrImageData,
+                payeeName = payeeName,
+            )
+            if (res.isSuccess) {
+                _messages.emit("UPI details updated live in User app!")
+            } else {
+                _messages.emit("UPI update failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check Firestore rules"}")
+            }
+        }
+    }
+
+    fun saveQuickDepositAmounts(amounts: List<Long>) {
+        val remote = requireCloudReady() ?: return
+        viewModelScope.launch {
+            val res = remote.saveQuickDepositAmountsForAdmin(amounts)
+            if (res.isSuccess) {
+                _messages.emit("Deposit amount buttons updated live in User app!")
+            } else {
+                _messages.emit("Save failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check Firestore rules"}")
+            }
+        }
+    }
+
+    fun saveRewardsTodayRule(rule: RewardTodayRule) {
+        val remote = requireCloudReady() ?: return
+        val next = _rewardsTodayConfig.value.withRule(rule)
+        viewModelScope.launch {
+            val res = remote.saveRewardsTodayConfigForAdmin(next)
+            if (res.isSuccess) {
+                _rewardsTodayConfig.value = next
+                _messages.emit("Saved Level ${rule.level} • ₹${rule.amount} live to User app!")
+            } else {
+                _messages.emit("Save failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check Firestore rules"}")
+            }
+        }
+    }
+
+    fun saveInviteUrl(url: String) {
+        val remote = requireCloudReady() ?: return
+        val cleanUrl = url.trim().ifBlank { InviteRewardConfig.DEFAULT_INVITE_BASE_URL }
+        val next = _inviteRewardConfig.value.copy(inviteUrl = cleanUrl)
+        viewModelScope.launch {
+            val res = remote.saveInviteRewardConfigForAdmin(next)
+            if (res.isSuccess) {
+                _inviteRewardConfig.value = next
+                _messages.emit("Invite URL saved live to User app!")
+            } else {
+                _messages.emit("Save failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check Firestore rules"}")
+            }
+        }
+    }
+
+    fun saveInviteChestRule(playersRequired: Int, amount: Long) {
+        val remote = requireCloudReady() ?: return
+        if (playersRequired <= 0) {
+            emitMessage("Enter a valid player count (1 or more)")
+            return
+        }
+        val next = _inviteRewardConfig.value.withRule(playersRequired, amount)
+        viewModelScope.launch {
+            val res = remote.saveInviteRewardConfigForAdmin(next)
+            if (res.isSuccess) {
+                _inviteRewardConfig.value = next
+                _messages.emit("Saved $playersRequired Player(s) → ₹$amount chest live!")
+            } else {
+                _messages.emit("Save failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check Firestore rules"}")
+            }
+        }
+    }
+
+    fun deleteInviteChestRule(playersRequired: Int) {
+        val remote = requireCloudReady() ?: return
+        val next = _inviteRewardConfig.value.withoutRule(playersRequired)
+        viewModelScope.launch {
+            val res = remote.saveInviteRewardConfigForAdmin(next)
+            if (res.isSuccess) {
+                _inviteRewardConfig.value = next
+                _messages.emit("Removed $playersRequired Player(s) chest rule")
+            } else {
+                _messages.emit("Delete failed: ${res.exceptionOrNull()?.localizedMessage ?: "Check Firestore rules"}")
+            }
+        }
+    }
+
+    private data class ExtraCloudData(
+        val pukaarConfig: FsPukaarConfig,
+        val pukaarSpins: List<FsPukaarSpinRecord>,
+        val auditLogs: List<FsAdminAuditLog>,
+        val upiConfig: FsUpiConfig,
+        val rewardsTodayConfig: RewardsTodayConfig,
+        val inviteRewardConfig: InviteRewardConfig,
+        val requestDetails: Map<Long, FsWalletRequest>,
+    )
 
     private data class UserDetailData(
         val docId: String,
@@ -1127,6 +1464,8 @@ class AdminViewModel(
         val control: FsAviatorControl,
         val liveState: FsAviatorLiveState?,
         val activeBets: List<FsAviatorActiveBet>,
+        val spinWheelItems: List<FsSpinWheelItem>,
+        val spinGameSetting: FsSpinGameSetting,
     )
 }
 

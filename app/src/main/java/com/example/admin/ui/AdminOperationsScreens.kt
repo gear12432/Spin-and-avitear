@@ -73,6 +73,7 @@ import com.example.admin.data.AdminConfigEntity
 import com.example.admin.data.AdminRequestEntity
 import com.example.admin.data.AdminSliderEntity
 import com.example.admin.data.AdminUserEntity
+import com.example.firebase.FsWalletRequest
 import com.example.firebase.GameImageCodec
 import com.example.ui.util.CurrencyFormatter
 
@@ -418,6 +419,7 @@ fun AdminMoneyRequestsScreen(
     onApprove: (AdminRequestEntity) -> Unit,
     onReject: (AdminRequestEntity) -> Unit,
     modifier: Modifier = Modifier,
+    requestDetails: Map<Long, FsWalletRequest> = emptyMap(),
 ) {
     var statusFilter by remember { mutableStateOf("ALL") }
     val typedRequests = remember(requests, type, statusFilter) {
@@ -563,6 +565,52 @@ fun AdminMoneyRequestsScreen(
                             }
                             if (req.note.isNotBlank()) {
                                 Text(req.note, style = MaterialTheme.typography.bodySmall, color = AdminColors.TextSecondary)
+                            }
+                            val proof = requestDetails[req.id]
+                            if (proof != null && (proof.utrNumber.isNotBlank() || proof.proofImageData.isNotBlank())) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = AdminColors.BlueSoft,
+                                    border = BorderStroke(1.dp, AdminColors.BlueBorder),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        if (proof.utrNumber.isNotBlank()) {
+                                            Text(
+                                                text = "UTR / Txn ID: ${proof.utrNumber}",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                                                color = AdminColors.Blue,
+                                            )
+                                        }
+                                        if (proof.dateTime.isNotBlank()) {
+                                            Text(
+                                                text = "Time: ${proof.dateTime}${if (proof.mobileVerified) "  •  Mobile Verified" else ""}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = AdminColors.TextSecondary,
+                                            )
+                                        }
+                                        if (proof.proofImageData.startsWith("data:image/", ignoreCase = true)) {
+                                            val imgBytes = remember(proof.proofImageData) {
+                                                GameImageCodec.decodeDataUri(proof.proofImageData)
+                                            }
+                                            if (imgBytes != null) {
+                                                AsyncImage(
+                                                    model = imgBytes,
+                                                    contentDescription = "User payment proof screenshot",
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(140.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(Color.White),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             if (req.status == "PENDING") {
                                 Row(

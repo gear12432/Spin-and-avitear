@@ -1,5 +1,6 @@
 package com.example.admin.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
@@ -10,8 +11,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,19 +24,24 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.FlightTakeoff
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -40,6 +49,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +70,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.firebase.AviatorSequenceParser
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.runtime.LaunchedEffect
 import com.example.firebase.FsAviatorActiveBet
 import com.example.firebase.FsAviatorControl
 import com.example.firebase.FsAviatorLiveState
@@ -79,6 +92,7 @@ internal fun AdminAviatorControlPanel(
     activeBets: List<FsAviatorActiveBet>,
     onToggleAutoSmall: (Boolean) -> Unit,
     onAddManualCrash: (Double) -> Unit,
+    onTriggerInstantCrash: () -> Unit,
     onClearManualCrash: () -> Unit,
     onSaveSequence: (csv: String, count: Int, fileName: String) -> Unit,
     onShowError: (String) -> Unit,
@@ -88,8 +102,10 @@ internal fun AdminAviatorControlPanel(
     val scope = rememberCoroutineScope()
 
     var manualInput by remember { mutableStateOf("") }
+    var isManuallyEditing by remember { mutableStateOf(false) }
     var pasteInput by remember { mutableStateOf("") }
     var showPasteEditor by remember { mutableStateOf(false) }
+    var showValuesViewScreen by remember { mutableStateOf(false) }
     var pendingSequence by remember { mutableStateOf<ParsedAviatorSequence?>(null) }
     var isParsingFile by remember { mutableStateOf(false) }
 
@@ -105,8 +121,35 @@ internal fun AdminAviatorControlPanel(
     val liveMult = liveState?.multiplier ?: 1.00
     val liveRound = liveState?.roundNumber ?: 0
 
-    val savedPreviewValues = remember(control.sequenceCsv) {
-        AviatorSequenceParser.parseCsv(control.sequenceCsv).take(16)
+    val fullSavedSequence = remember(control.sequenceCsv) {
+        AviatorSequenceParser.parseCsv(control.sequenceCsv)
+    }
+    val savedPreviewValues = remember(fullSavedSequence) {
+        fullSavedSequence.take(16)
+    }
+
+    // Real-time currently selected crash target (Manual override takes priority over Auto Small sequence)
+    val realtimeSelectedNumber: Double? = remember(
+        control.manualCrashOverride,
+        control.autoSmallEnabled,
+        fullSavedSequence,
+        liveRound,
+    ) {
+        when {
+            control.manualCrashOverride > 0.0 -> control.manualCrashOverride
+            control.autoSmallEnabled && fullSavedSequence.isNotEmpty() -> {
+                val idx = (liveRound - 1).coerceAtLeast(0) % fullSavedSequence.size
+                fullSavedSequence[idx]
+            }
+            else -> null
+        }
+    }
+
+    // Keep the input box auto-highlighted with the real-time selected number whenever Admin isn't typing manually
+    LaunchedEffect(realtimeSelectedNumber, isManuallyEditing) {
+        if (!isManuallyEditing) {
+            manualInput = realtimeSelectedNumber?.let { String.format(Locale.US, "%.2f", it) }.orEmpty()
+        }
     }
 
     // Zero-permission SAF document picker (.xlsx, .xls, .csv, .txt)
@@ -385,13 +428,38 @@ internal fun AdminAviatorControlPanel(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val isHighlighted = realtimeSelectedNumber != null && !isManuallyEditing
                     OutlinedTextField(
                         value = manualInput,
-                        onValueChange = { manualInput = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ':' } },
-                        label = { Text("Crash Multiplier (e.g. 1.50)") },
+                        onValueChange = {
+                            isManuallyEditing = true
+                            manualInput = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ':' }
+                        },
+                        label = {
+                            Text(
+                                when {
+                                    control.manualCrashOverride > 0.0 && !isManuallyEditing -> "LIVE Override (Editable)"
+                                    control.autoSmallEnabled && isHighlighted -> "Auto Selected (Editable)"
+                                    else -> "Crash Multiplier (e.g. 1.50)"
+                                },
+                                fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Normal,
+                            )
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        colors = adminTextFieldColors(),
+                        textStyle = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Black,
+                            color = if (isHighlighted) AdminColors.Danger else AdminColors.TextPrimary,
+                        ),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = if (isHighlighted) StatusYellow else AdminColors.Danger,
+                            unfocusedBorderColor = if (isHighlighted) StatusYellow else AdminColors.BorderStrong,
+                            focusedContainerColor = if (isHighlighted) AdminColors.AmberSoft else AdminColors.Surface,
+                            unfocusedContainerColor = if (isHighlighted) AdminColors.AmberSoft else AdminColors.Surface,
+                            focusedLabelColor = if (isHighlighted) AdminColors.Amber else AdminColors.Danger,
+                            unfocusedLabelColor = if (isHighlighted) AdminColors.Amber else AdminColors.TextSecondary,
+                            cursorColor = AdminColors.Danger,
+                        ),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .weight(1f)
@@ -404,12 +472,12 @@ internal fun AdminAviatorControlPanel(
                                 onShowError("Enter a valid crash number between 1.01 and 1000.00")
                             } else {
                                 onAddManualCrash(parsed)
-                                manualInput = ""
+                                isManuallyEditing = false
                             }
                         },
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = AdminColors.Danger,
+                            containerColor = AdminColors.Blue,
                             contentColor = Color.White,
                         ),
                         modifier = Modifier
@@ -420,6 +488,39 @@ internal fun AdminAviatorControlPanel(
                         Spacer(modifier = Modifier.size(4.dp))
                         Text("Add", fontWeight = FontWeight.Black)
                     }
+                }
+
+                // Prominent Real-Time Instant CRASH Button
+                Button(
+                    onClick = {
+                        onTriggerInstantCrash()
+                        isManuallyEditing = false
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = StatusRed,
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("aviator_instant_crash_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bolt,
+                        contentDescription = "Instant crash now",
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text(
+                        text = if (liveStatus == "FLYING") {
+                            "CRASH NOW  (${String.format(Locale.US, "%.2fx", liveMult)})"
+                        } else {
+                            "CRASH"
+                        },
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Black,
+                    )
                 }
             }
         }
@@ -488,12 +589,36 @@ internal fun AdminAviatorControlPanel(
                     )
                 }
 
-                if (savedPreviewValues.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = "Active Firestore Sequence (${control.sequenceCount} numbers${if (control.fileName.isNotBlank()) " • ${control.fileName}" else ""}):",
+                        text = if (savedPreviewValues.isNotEmpty()) {
+                            "Active Firestore Sequence (${control.sequenceCount}${if (control.fileName.isNotBlank()) " • ${control.fileName}" else ""}):"
+                        } else {
+                            "Active Firestore Sequence (0)"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = AdminColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
+                    IconButton(
+                        onClick = { showValuesViewScreen = true },
+                        modifier = Modifier.testTag("aviator_view_values_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Visibility,
+                            contentDescription = "View Aviator values",
+                            tint = AdminColors.Blue,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                if (savedPreviewValues.isNotEmpty()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -728,6 +853,17 @@ internal fun AdminAviatorControlPanel(
             }
         }
 
+        if (showValuesViewScreen) {
+            AviatorValuesViewDialog(
+                values = fullSavedSequence,
+                fileName = control.fileName,
+                onDeleteAll = {
+                    onSaveSequence("", 0, "")
+                },
+                onDismiss = { showValuesViewScreen = false },
+            )
+        }
+
         // 6. Active Customer Bets Breakdown Card
         if (activeOnlyBets.isNotEmpty()) {
             Surface(
@@ -827,3 +963,173 @@ private fun StatusTrafficLight(
         )
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AviatorValuesViewDialog(
+    values: List<Double>,
+    fileName: String,
+    onDeleteAll: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+        ),
+    ) {
+        BackHandler(onBack = onDismiss)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(AdminColors.Background)
+                .padding(horizontal = 12.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Header with Back Arrow
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = AdminColors.Surface,
+                border = BorderStroke(1.dp, AdminColors.Border),
+                shadowElevation = 2.dp,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("aviator_values_back_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = AdminColors.TextPrimary,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Aviator Values View",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Black,
+                                fontSize = 18.sp,
+                            ),
+                            color = AdminColors.TextPrimary,
+                        )
+                        Text(
+                            text = if (values.isNotEmpty()) {
+                                "${values.size} values${if (fileName.isNotBlank()) " • $fileName" else ""}"
+                            } else {
+                                "No saved values"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AdminColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            // Main Values Box with Delete All Icon at top-right corner
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .testTag("aviator_values_box"),
+                shape = RoundedCornerShape(16.dp),
+                color = AdminColors.Surface,
+                border = BorderStroke(1.2.dp, AdminColors.Border),
+                shadowElevation = 2.dp,
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Saved Value Numbers (${values.size})",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                                color = AdminColors.TextPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = onDeleteAll,
+                                enabled = values.isNotEmpty(),
+                                modifier = Modifier.testTag("aviator_values_delete_all_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = "Delete all values",
+                                    tint = if (values.isNotEmpty()) AdminColors.Danger else AdminColors.TextMuted,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = AdminColors.Border)
+
+                        if (values.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 48.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "All data deleted / No values saved.",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = AdminColors.TextSecondary,
+                                )
+                            }
+                        } else {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                values.forEachIndexed { idx, num ->
+                                    val chipColor = when {
+                                        num >= 4.0 -> AdminColors.Purple
+                                        num >= 2.0 -> AdminColors.Blue
+                                        else -> AdminColors.Emerald
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = chipColor.copy(alpha = 0.12f),
+                                        border = BorderStroke(1.dp, chipColor.copy(alpha = 0.45f)),
+                                    ) {
+                                        Text(
+                                            text = "${idx + 1}. ${String.format(Locale.US, "%.2fx", num)}",
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = FontWeight.Black,
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = chipColor,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

@@ -22,7 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Vibration
@@ -35,11 +35,14 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.example.audio.Spin567AudioManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -79,9 +82,25 @@ import kotlin.random.Random
 @Composable
 fun SpinWinRoute(
     viewModel: SpinWinViewModel,
+    onBack: () -> Unit = {},
+    onAddMoneyClick: () -> Unit = viewModel::openAddMoneyDialog,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val audioManager = remember(context) { Spin567AudioManager(context.applicationContext) }
+
+    DisposableEffect(audioManager) {
+        onDispose {
+            audioManager.releaseAll()
+        }
+    }
+
+    LaunchedEffect(uiState.isSpinning) {
+        if (!uiState.isSpinning) {
+            audioManager.stopSpinSound()
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -94,11 +113,17 @@ fun SpinWinRoute(
     SpinWinScreen(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
+        onBack = onBack,
         onBetAmountChanged = viewModel::onBetAmountChanged,
         onPresetBetSelected = viewModel::onPresetBetSelected,
-        onSpinClick = viewModel::onSpinClicked,
+        onSpinClick = {
+            if (uiState.canSpin) {
+                audioManager.playSpinSound()
+            }
+            viewModel.onSpinClicked()
+        },
         onSpinFinished = viewModel::onSpinAnimationFinished,
-        onAddMoneyClick = viewModel::openAddMoneyDialog,
+        onAddMoneyClick = onAddMoneyClick,
         onAddMoneyDismiss = viewModel::dismissAddMoneyDialog,
         onAddMoneyConfirm = viewModel::addMoney,
         onTransferWinClick = viewModel::transferWinToCurrent,
@@ -117,6 +142,7 @@ fun SpinWinRoute(
 private fun SpinWinScreen(
     uiState: SpinWinUiState,
     snackbarHostState: SnackbarHostState,
+    onBack: () -> Unit,
     onBetAmountChanged: (String) -> Unit,
     onPresetBetSelected: (Long) -> Unit,
     onSpinClick: () -> Unit,
@@ -180,6 +206,7 @@ private fun SpinWinScreen(
                             SpinWinTopBar(
                                 hapticsEnabled = uiState.hapticsEnabled,
                                 isSpinning = uiState.isSpinning,
+                                onBack = onBack,
                                 onToggleHaptics = onToggleHaptics,
                                 onOpenHistory = onOpenHistory,
                                 onOpenReset = onOpenReset,
@@ -190,6 +217,7 @@ private fun SpinWinScreen(
                                 spinRequest = activeSpinRequest,
                                 hapticsEnabled = uiState.hapticsEnabled,
                                 onSpinFinished = onSpinFinished,
+                                wheelItems = uiState.wheelItems,
                                 modifier = Modifier
                                     .weight(1f)
                                     .widthIn(max = 520.dp)
@@ -259,23 +287,24 @@ private fun SpinWinScreen(
                         }
                     }
                 } else {
-                    // Compact Portrait Mobile Layout — Big Wheel hero-centered with dual wallets + controls
+                    // Compact Portrait Mobile Layout — Fits TopBar + Wallets + Wheel + Bet Panel + SPIN NOW cleanly with zero clipping
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         SpinWinTopBar(
                             hapticsEnabled = uiState.hapticsEnabled,
                             isSpinning = uiState.isSpinning,
+                            onBack = onBack,
                             onToggleHaptics = onToggleHaptics,
                             onOpenHistory = onOpenHistory,
                             onOpenReset = onOpenReset,
                         )
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         DualWalletRow(
                             currentBalance = uiState.currentBalance,
@@ -285,20 +314,21 @@ private fun SpinWinScreen(
                             onTransferWinClick = onTransferWinClick,
                         )
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
-                        // Big Hero Spin Wheel sized generously to dominate the screen
+                        // Hero Spin Wheel sized to keep the full bet box & SPIN NOW button clearly visible
                         SpinWheel(
                             isSpinning = uiState.isSpinning,
                             spinRequest = activeSpinRequest,
                             hapticsEnabled = uiState.hapticsEnabled,
                             onSpinFinished = onSpinFinished,
+                            wheelItems = uiState.wheelItems,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .widthIn(max = 390.dp),
+                                .widthIn(max = 335.dp),
                         )
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
                         BetControlPanel(
                             betAmountText = uiState.betAmountText,
@@ -315,7 +345,7 @@ private fun SpinWinScreen(
                             modifier = Modifier.widthIn(max = 520.dp),
                         )
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
                             text = stringResource(R.string.virtual_coins_note),
@@ -324,7 +354,7 @@ private fun SpinWinScreen(
                             textAlign = TextAlign.Center,
                         )
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
                     }
                 }
             }
@@ -373,6 +403,7 @@ private fun SpinWinScreen(
 private fun SpinWinTopBar(
     hapticsEnabled: Boolean,
     isSpinning: Boolean,
+    onBack: () -> Unit,
     onToggleHaptics: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenReset: () -> Unit,
@@ -384,14 +415,19 @@ private fun SpinWinTopBar(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = null,
-                tint = GoldPrimary,
-                modifier = Modifier.size(26.dp),
-            )
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.testTag("spin_back_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = GoldBright,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
             Column {
                 Text(
                     text = stringResource(R.string.app_name),

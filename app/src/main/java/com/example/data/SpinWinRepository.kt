@@ -2,12 +2,18 @@ package com.example.data
 
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.map
 
 class SpinWinRepository(
     private val database: SpinWinDatabase,
 ) {
     private val dao = database.spinWinDao()
+
+    private val _walletDeltas = MutableSharedFlow<Pair<Long, Long>>(extraBufferCapacity = 64)
+    val walletDeltas: SharedFlow<Pair<Long, Long>> = _walletDeltas.asSharedFlow()
 
     val walletFlow: Flow<WalletEntity> = dao.observeWallet().map { wallet ->
         wallet ?: WalletEntity()
@@ -36,7 +42,8 @@ class SpinWinRepository(
     }
 
     suspend fun deductBet(betAmount: Long): Boolean {
-        return database.withTransaction {
+        var delta: Pair<Long, Long>? = null
+        val ok = database.withTransaction {
             val current = dao.getWalletOnce() ?: WalletEntity()
             val totalAvailable = current.currentBalance + current.winBalance
             if (betAmount <= 0L || betAmount > totalAvailable) {
@@ -50,9 +57,12 @@ class SpinWinRepository(
                         winBalance = current.winBalance - fromWin,
                     )
                 )
+                delta = -fromCurrent to -fromWin
                 true
             }
         }
+        delta?.let { _walletDeltas.emit(it) }
+        return ok
     }
 
     suspend fun creditSpinWin(betAmount: Long, multiplier: Int): Long {
@@ -75,6 +85,7 @@ class SpinWinRepository(
                 )
             )
         }
+        if (winAmount > 0L) _walletDeltas.emit(0L to winAmount)
         return winAmount
     }
 
@@ -98,6 +109,7 @@ class SpinWinRepository(
                 )
             )
         }
+        if (safeWin > 0L) _walletDeltas.emit(0L to safeWin)
         return safeWin
     }
 
@@ -109,6 +121,7 @@ class SpinWinRepository(
                 current.copy(currentBalance = current.currentBalance + betAmount)
             )
         }
+        _walletDeltas.emit(betAmount to 0L)
     }
 
     suspend fun addMoneyToCurrent(amount: Long): Boolean {
@@ -125,11 +138,12 @@ class SpinWinRepository(
                 )
             )
         }
+        _walletDeltas.emit(amount to 0L)
         return true
     }
 
     suspend fun transferWinToCurrent(amount: Long? = null): Long {
-        return database.withTransaction {
+        val moved = database.withTransaction {
             val current = dao.getWalletOnce() ?: WalletEntity()
             val moveAmount = (amount ?: current.winBalance).coerceIn(0L, current.winBalance)
             if (moveAmount <= 0L) {
@@ -150,6 +164,8 @@ class SpinWinRepository(
                 moveAmount
             }
         }
+        if (moved > 0L) _walletDeltas.emit(moved to -moved)
+        return moved
     }
 
     suspend fun setHapticsEnabled(enabled: Boolean) {
@@ -164,8 +180,10 @@ class SpinWinRepository(
     }
 
     suspend fun resetWallets() {
+        var delta: Pair<Long, Long>? = null
         database.withTransaction {
             val current = dao.getWalletOnce() ?: WalletEntity()
+            delta = (WalletEntity.DEFAULT_STARTING_BALANCE - current.currentBalance) to (-current.winBalance)
             dao.upsertWallet(
                 WalletEntity(
                     currentBalance = WalletEntity.DEFAULT_STARTING_BALANCE,
@@ -182,5 +200,6 @@ class SpinWinRepository(
                 )
             )
         }
+        delta?.let { if (it.first != 0L || it.second != 0L) _walletDeltas.emit(it) }
     }
 }

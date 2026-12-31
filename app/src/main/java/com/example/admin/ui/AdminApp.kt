@@ -210,6 +210,8 @@ fun AdminApp(
                             onNavigate = { viewModel.selectSection(it) },
                             onSignInClick = triggerGoogleSignIn,
                             onRefreshClick = { viewModel.refreshCloudSync() },
+                            onSavePukaarRtp = viewModel::savePukaarRtpConfig,
+                            onShowError = viewModel::emitMessage,
                         )
 
                         AdminSection.ALL_USERS -> AdminUsersScreen(
@@ -282,7 +284,16 @@ fun AdminApp(
                             onShowError = viewModel::emitMessage,
                         )
 
-                        AdminSection.SPIN_GAME,
+                        AdminSection.SPIN_GAME -> AdminSpinGameScreen(
+                            items = uiState.spinWheelItems,
+                            onAddItem = viewModel::addSpinWheelItem,
+                            onUpdateItem = viewModel::updateSpinWheelItem,
+                            onDeleteItem = viewModel::deleteSpinWheelItem,
+                            onShowError = viewModel::emitMessage,
+                            spinGameSetting = uiState.spinGameSetting,
+                            onSaveSpinGameSetting = viewModel::saveSpinGameSetting,
+                        )
+
                         AdminSection.LOTTERY_GAME,
                         AdminSection.TEEN_PATTI_GAME,
                         AdminSection.SLOTS_777_GAME,
@@ -301,20 +312,38 @@ fun AdminApp(
                                 onDeleteGameImage = viewModel::deleteGameImage,
                                 onDeleteGame = viewModel::deleteGame,
                                 onShowError = viewModel::emitMessage,
-                                aviatorControlPanel = if (section == AdminSection.AVIATOR_GAME) {
-                                    {
-                                        AdminAviatorControlPanel(
-                                            control = uiState.aviatorControl,
-                                            liveState = uiState.aviatorLiveState,
-                                            activeBets = uiState.aviatorActiveBets,
-                                            onToggleAutoSmall = viewModel::toggleAviatorAutoSmall,
-                                            onAddManualCrash = viewModel::addAviatorManualCrash,
-                                            onClearManualCrash = viewModel::clearAviatorManualCrash,
-                                            onSaveSequence = viewModel::saveAviatorSequence,
-                                            onShowError = viewModel::emitMessage,
-                                        )
+                                aviatorControlPanel = when (section) {
+                                    AdminSection.AVIATOR_GAME -> {
+                                        {
+                                            AdminAviatorControlPanel(
+                                                control = uiState.aviatorControl,
+                                                liveState = uiState.aviatorLiveState,
+                                                activeBets = uiState.aviatorActiveBets,
+                                                onToggleAutoSmall = viewModel::toggleAviatorAutoSmall,
+                                                onAddManualCrash = viewModel::addAviatorManualCrash,
+                                                onTriggerInstantCrash = viewModel::triggerAviatorInstantCrash,
+                                                onClearManualCrash = viewModel::clearAviatorManualCrash,
+                                                onSaveSequence = viewModel::saveAviatorSequence,
+                                                onShowError = viewModel::emitMessage,
+                                            )
+                                        }
                                     }
-                                } else null,
+
+                                    AdminSection.SLOTS_777_GAME -> {
+                                        {
+                                            AdminPukaarReportsPanel(
+                                                totalUsers = uiState.totalUsers,
+                                                config = uiState.pukaarConfig,
+                                                spins = uiState.pukaarSpins,
+                                                auditLogs = uiState.adminAuditLogs,
+                                                onSaveRtpConfig = viewModel::savePukaarRtpConfig,
+                                                onShowError = viewModel::emitMessage,
+                                            )
+                                        }
+                                    }
+
+                                    else -> null
+                                },
                             )
                         }
 
@@ -364,6 +393,17 @@ fun AdminApp(
                             type = "ADD_MONEY",
                             onApprove = viewModel::approveRequest,
                             onReject = viewModel::rejectRequest,
+                            requestDetails = uiState.requestDetails,
+                        )
+
+                        AdminSection.ADD_UPI -> AdminAddUpiScreen(
+                            upiConfig = uiState.upiConfig,
+                            isAdminSignedIn = uiState.isAdminSignedIn,
+                            isCloudLive = uiState.isCloudLive,
+                            onSignInClick = triggerGoogleSignIn,
+                            onSaveUpiConfig = viewModel::saveUpiConfig,
+                            onSaveQuickAmounts = viewModel::saveQuickDepositAmounts,
+                            onShowError = viewModel::emitMessage,
                         )
 
                         AdminSection.WITHDRAWAL -> AdminMoneyRequestsScreen(
@@ -371,11 +411,19 @@ fun AdminApp(
                             type = "WITHDRAWAL",
                             onApprove = viewModel::approveRequest,
                             onReject = viewModel::rejectRequest,
+                            requestDetails = uiState.requestDetails,
                         )
 
-                        AdminSection.VIP -> AdminVipScreen(
-                            tiers = uiState.vipTiers,
+                        AdminSection.VIP -> AdminVipHubScreen(
+                            uiState = uiState,
                             onUpdateTier = viewModel::updateVipTier,
+                            onSaveConfig = viewModel::saveConfig,
+                            onSaveRewardRule = viewModel::saveRewardsTodayRule,
+                            onSaveInviteUrl = viewModel::saveInviteUrl,
+                            onSaveInviteChestRule = viewModel::saveInviteChestRule,
+                            onDeleteInviteChestRule = viewModel::deleteInviteChestRule,
+                            onOpenSection = viewModel::selectSection,
+                            onOpenUserDetails = viewModel::openUserDetails,
                         )
 
                         AdminSection.ADD_PROMO_CODE -> AdminPromoCodeScreen(

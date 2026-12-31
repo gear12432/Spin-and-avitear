@@ -7,24 +7,30 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -33,10 +39,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,102 +80,278 @@ fun BetControlPanel(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(22.dp),
         color = SurfaceCard,
-        border = BorderStroke(1.dp, SurfaceBorder.copy(alpha = 0.75f)),
+        border = BorderStroke(1.dp, SurfaceBorder.copy(alpha = 0.78f)),
         tonalElevation = 6.dp,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // Left small-width Amount input box + Right 6 quick-amount buttons (2x3)
+            // Reference-style compact horizontal layout:
+            // LEFT: [ ( - ) ₹ 200 ( + ) ] capsule + 2 rows of dark pill presets
+            // RIGHT: Full-height bold Gold "SPIN NOW" action button
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Compact left-side Bet Amount input box
-                OutlinedTextField(
-                    value = betAmountText,
-                    onValueChange = onBetAmountChanged,
-                    enabled = !isSpinning,
-                    singleLine = true,
-                    label = {
-                        Text(
-                            text = "Amount",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                    },
-                    prefix = {
-                        Text(
-                            text = "₹",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = GoldPrimary,
-                        )
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    isError = betError != null,
-                    textStyle = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFeatureSettings = "tnum",
-                        color = TextPrimary,
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = GoldPrimary,
-                        unfocusedBorderColor = SurfaceBorder,
-                        errorBorderColor = CoralError,
-                        focusedLabelColor = GoldPrimary,
-                        unfocusedLabelColor = TextSecondary,
-                        focusedContainerColor = SurfaceCardElevated,
-                        unfocusedContainerColor = SurfaceCardElevated,
-                        disabledContainerColor = SurfaceCardElevated.copy(alpha = 0.5f),
-                        errorContainerColor = SurfaceCardElevated,
-                        cursorColor = GoldPrimary,
-                    ),
-                    modifier = Modifier
-                        .width(114.dp)
-                        .testTag("bet_amount_input"),
-                )
-
-                // Right-side 6 quick amount buttons: 10, 20, 50 / 100, 200, 1000
                 Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1.18f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    // Dark pill stepper box matching reference screenshot
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xFF0A141C),
+                        border = BorderStroke(
+                            width = 1.2.dp,
+                            color = if (betError != null) CoralError else SurfaceBorder,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
                     ) {
-                        QUICK_BET_ROW_1.forEach { preset ->
-                            QuickAmountChip(
-                                amount = preset,
-                                isSelected = parsedBetAmount == preset,
-                                isAffordable = preset <= totalAvailableBalance,
-                                enabled = !isSpinning,
-                                onClick = { onPresetBetSelected(preset) },
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(38.dp)
+                                    .testTag("bet_minus_button")
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF23303B))
+                                    .clickable(
+                                        enabled = !isSpinning,
+                                        onClick = {
+                                            val current = parsedBetAmount ?: 10L
+                                            val step = if (current <= 10L) 1L else 10L
+                                            val next = (current - step).coerceAtLeast(1L)
+                                            onBetAmountChanged(next.toString())
+                                        },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Remove,
+                                    contentDescription = "Decrease bet amount",
+                                    tint = if (!isSpinning) Color.White else TextSecondary.copy(alpha = 0.45f),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+
+                            Row(
                                 modifier = Modifier.weight(1f),
-                            )
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Text(
+                                    text = "₹",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 16.sp,
+                                    ),
+                                    color = GoldBright,
+                                    modifier = Modifier.padding(end = 2.dp),
+                                )
+                                BasicTextField(
+                                    value = betAmountText,
+                                    onValueChange = onBetAmountChanged,
+                                    enabled = !isSpinning,
+                                    singleLine = true,
+                                    cursorBrush = SolidColor(GoldBright),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    textStyle = MaterialTheme.typography.titleLarge.copy(
+                                        fontSize = 19.sp,
+                                        fontWeight = FontWeight.Black,
+                                        fontFeatureSettings = "tnum",
+                                        textAlign = TextAlign.Center,
+                                        color = TextPrimary,
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.75f)
+                                        .testTag("bet_amount_input"),
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(38.dp)
+                                    .testTag("bet_plus_button")
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF23303B))
+                                    .clickable(
+                                        enabled = !isSpinning,
+                                        onClick = {
+                                            val current = parsedBetAmount ?: 0L
+                                            val maxAllowed = if (totalAvailableBalance > 0L) {
+                                                totalAvailableBalance.coerceAtMost(9_999_999L)
+                                            } else {
+                                                9_999_999L
+                                            }
+                                            val next = (current + 10L).coerceAtMost(maxAllowed)
+                                            onBetAmountChanged(next.toString())
+                                        },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "Increase bet amount",
+                                    tint = if (!isSpinning) Color.White else TextSecondary.copy(alpha = 0.45f),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
                     }
-                    Row(
+
+                    // 2x3 compact pill quick-amount buttons directly below the stepper
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        QUICK_BET_ROW_2.forEach { preset ->
-                            QuickAmountChip(
-                                amount = preset,
-                                isSelected = parsedBetAmount == preset,
-                                isAffordable = preset <= totalAvailableBalance,
-                                enabled = !isSpinning,
-                                onClick = { onPresetBetSelected(preset) },
-                                modifier = Modifier.weight(1f),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            QUICK_BET_ROW_1.forEach { preset ->
+                                QuickAmountPill(
+                                    amount = preset,
+                                    isSelected = parsedBetAmount == preset,
+                                    isAffordable = preset <= totalAvailableBalance,
+                                    enabled = !isSpinning,
+                                    onClick = { onPresetBetSelected(preset) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            QUICK_BET_ROW_2.forEach { preset ->
+                                QuickAmountPill(
+                                    amount = preset,
+                                    isSelected = parsedBetAmount == preset,
+                                    isAffordable = preset <= totalAvailableBalance,
+                                    enabled = !isSpinning,
+                                    onClick = { onPresetBetSelected(preset) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // RIGHT: Full-height Gold "SPIN NOW" CTA button matching reference card proportion
+                val buttonBorderColor by animateColorAsState(
+                    targetValue = if (canSpin) GoldBright.copy(alpha = 0.95f) else SurfaceBorder,
+                    label = "spin_btn_border",
+                )
+                Surface(
+                    modifier = Modifier
+                        .weight(0.88f)
+                        .fillMaxHeight()
+                        .heightIn(min = 114.dp)
+                        .testTag("spin_now_button")
+                        .shadow(
+                            elevation = if (canSpin) 10.dp else 0.dp,
+                            shape = RoundedCornerShape(18.dp),
+                            ambientColor = GoldPrimary,
+                            spotColor = GoldPrimary,
+                        )
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(enabled = canSpin, onClick = onSpinClick),
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.6.dp, buttonBorderColor),
+                    color = Color.Transparent,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                if (canSpin || isSpinning) {
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            GoldBright,
+                                            GoldPrimary,
+                                            GoldDeep,
+                                        ),
+                                    )
+                                } else {
+                                    Brush.verticalGradient(
+                                        colors = listOf(SurfaceCardElevated, SurfaceCardElevated),
+                                    )
+                                },
                             )
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isSpinning) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(26.dp),
+                                    color = Color(0xFF1A1200),
+                                    strokeWidth = 3.dp,
+                                )
+                                Text(
+                                    text = stringResource(R.string.spinning),
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = 15.sp,
+                                        letterSpacing = 0.8.sp,
+                                        fontWeight = FontWeight.Black,
+                                    ),
+                                    color = Color(0xFF1A1200),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                )
+                            }
+                        } else {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.spin_now),
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontSize = 21.sp,
+                                        letterSpacing = 1.0.sp,
+                                        fontWeight = FontWeight.Black,
+                                    ),
+                                    color = if (canSpin) Color(0xFF1A1200) else TextSecondary,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (parsedBetAmount != null && parsedBetAmount > 0L) {
+                                        "Bet ₹$parsedBetAmount"
+                                    } else {
+                                        "Enter Bet"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = if (canSpin) Color(0xFF332300) else TextSecondary.copy(alpha = 0.7f),
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
@@ -193,8 +377,10 @@ fun BetControlPanel(
                         )
                         Text(
                             text = betError,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             color = CoralError,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     if (totalAvailableBalance < (parsedBetAmount ?: 1L)) {
@@ -213,95 +399,17 @@ fun BetControlPanel(
             } else if (usingWinBalance && !isSpinning) {
                 Text(
                     text = "Betting from Win Balance",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = EmeraldAccent,
                     modifier = Modifier.testTag("using_win_balance_label"),
                 )
-            }
-
-            // Big Gold "SPIN NOW" CTA Button (no icon, extra bold text)
-            val buttonBorderColor by animateColorAsState(
-                targetValue = if (canSpin) GoldBright.copy(alpha = 0.9f) else SurfaceBorder,
-                label = "spin_btn_border",
-            )
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(58.dp)
-                    .testTag("spin_now_button")
-                    .shadow(
-                        elevation = if (canSpin) 12.dp else 0.dp,
-                        shape = RoundedCornerShape(18.dp),
-                        ambientColor = GoldPrimary,
-                        spotColor = GoldPrimary,
-                    )
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable(enabled = canSpin, onClick = onSpinClick),
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.5.dp, buttonBorderColor),
-                color = Color.Transparent,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            if (canSpin || isSpinning) {
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        GoldDeep,
-                                        GoldPrimary,
-                                        GoldBright,
-                                        GoldPrimary,
-                                        GoldDeep,
-                                    ),
-                                )
-                            } else {
-                                Brush.horizontalGradient(
-                                    colors = listOf(SurfaceCardElevated, SurfaceCardElevated),
-                                )
-                            },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (isSpinning) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = Color(0xFF1F1600),
-                                strokeWidth = 3.dp,
-                            )
-                            Text(
-                                text = stringResource(R.string.spinning),
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontSize = 20.sp,
-                                    letterSpacing = 1.6.sp,
-                                    fontWeight = FontWeight.Black,
-                                ),
-                                color = Color(0xFF1F1600),
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = stringResource(R.string.spin_now),
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontSize = 22.sp,
-                                letterSpacing = 1.8.sp,
-                                fontWeight = FontWeight.Black,
-                            ),
-                            color = if (canSpin) Color(0xFF1F1600) else TextSecondary,
-                        )
-                    }
-                }
             }
         }
     }
 }
 
 @Composable
-private fun QuickAmountChip(
+private fun QuickAmountPill(
     amount: Long,
     isSelected: Boolean,
     isAffordable: Boolean,
@@ -310,42 +418,49 @@ private fun QuickAmountChip(
     modifier: Modifier = Modifier,
 ) {
     val bgColor = when {
-        isSelected -> GoldPrimary.copy(alpha = 0.24f)
-        isAffordable -> SurfaceCardElevated
-        else -> SurfaceCardElevated.copy(alpha = 0.45f)
+        isSelected -> GoldPrimary.copy(alpha = 0.28f)
+        isAffordable -> Color(0xFF1F2B34)
+        else -> Color(0xFF161E26)
     }
     val borderColor = when {
-        isSelected -> GoldPrimary
-        isAffordable -> SurfaceBorder
-        else -> SurfaceBorder.copy(alpha = 0.4f)
+        isSelected -> GoldBright
+        isAffordable -> SurfaceBorder.copy(alpha = 0.85f)
+        else -> SurfaceBorder.copy(alpha = 0.35f)
     }
     val textColor = when {
         isSelected -> GoldBright
-        isAffordable -> TextPrimary
+        isAffordable -> Color.White
         else -> TextSecondary.copy(alpha = 0.45f)
     }
 
-    Surface(
+    Box(
         modifier = modifier
-            .height(48.dp)
+            .minimumInteractiveComponentSize()
+            .height(30.dp)
             .testTag("bet_preset_$amount")
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(999.dp))
+            .background(bgColor)
             .clickable(enabled = enabled, onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = bgColor,
-        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = amount.toString(),
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 14.sp,
-                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = textColor,
-                maxLines = 1,
-            )
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = Color.Transparent,
+            border = BorderStroke(if (isSelected) 1.3.dp else 1.dp, borderColor),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = amount.toString(),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = if (isSelected) FontWeight.Black else FontWeight.ExtraBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = textColor,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

@@ -7,6 +7,8 @@ import com.example.data.SpinRecordEntity
 import com.example.data.SpinWinRepository
 import com.example.data.TransactionType
 import com.example.data.WalletEntity
+import com.example.firebase.FsSpinGameSetting
+import com.example.firebase.FsSpinWheelItem
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.security.SecureRandom
 import kotlin.random.Random
 
 val WHEEL_MULTIPLIERS = listOf(1, 2, 3, 4, 5, 6, 7, 8, 9)
@@ -62,6 +65,8 @@ data class SpinWinUiState(
     val showHistorySheet: Boolean = false,
     val showResetDialog: Boolean = false,
     val confettiTriggerId: Long = 0L,
+    val wheelItems: List<FsSpinWheelItem> = emptyList(),
+    val spinGameSetting: FsSpinGameSetting = FsSpinGameSetting(),
 ) {
     val totalAvailableBalance: Long
         get() = currentBalance + winBalance
@@ -99,6 +104,8 @@ class SpinWinViewModel(
 
     private val _events = MutableSharedFlow<SpinWinEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<SpinWinEvent> = _events.asSharedFlow()
+
+    val localWalletDeltas: SharedFlow<Pair<Long, Long>> = repository.walletDeltas
 
     private var currentWheelAngle = 0f
     private var requestCounter = 0L
@@ -143,6 +150,8 @@ class SpinWinViewModel(
                     showHistorySheet = local.showHistorySheet,
                     showResetDialog = local.showResetDialog,
                     confettiTriggerId = local.confettiTriggerId,
+                    wheelItems = local.wheelItems,
+                    spinGameSetting = local.spinGameSetting,
                 )
             }.collect { combined ->
                 _uiState.value = combined
@@ -201,12 +210,29 @@ class SpinWinViewModel(
                 return@launch
             }
 
-            // Pick a fair slice index (0..8) mapped to multiplier (1..9)
-            val targetSliceIndex = Random.nextInt(WHEEL_MULTIPLIERS.size)
-            val targetMultiplier = WHEEL_MULTIPLIERS[targetSliceIndex]
+            // Use live Admin-configured Spin Wheel items & Game Setting (Manual/Auto + Random Min/Max)
+            val liveState = _uiState.value
+            val liveItems = liveState.wheelItems
+            val activeMultipliers = if (liveItems.isNotEmpty()) {
+                liveItems.map { it.number }
+            } else {
+                WHEEL_MULTIPLIERS
+            }
+            val spinHistory = liveState.history.filter { it.type == TransactionType.SPIN.name }
+            val cumulativeBets = spinHistory.sumOf { it.betAmount }
+            val cumulativeWins = spinHistory.sumOf { it.resultAmount }
+            val targetSliceIndex = pickSpinSliceIndex(
+                multipliers = activeMultipliers,
+                setting = liveState.spinGameSetting,
+                betAmount = betAmount,
+                cumulativeBets = cumulativeBets,
+                cumulativeWins = cumulativeWins,
+            )
+            val targetMultiplier = activeMultipliers[targetSliceIndex]
             val targetRotation = computeTargetRotation(
                 currentRotation = currentWheelAngle,
                 targetSliceIndex = targetSliceIndex,
+                sliceCount = activeMultipliers.size,
             )
 
             requestCounter += 1L
@@ -368,7 +394,7 @@ class SpinWinViewModel(
     companion object {
         private const val SLICE_COUNT = 9
         private const val SLICE_SWEEP = 360f / SLICE_COUNT
-        private const val FULL_ROTATIONS = 6
+        private const val FULL_ROTATIONS = 14
 
         /**
          * Computes clockwise rotation angle so the top pointer (12 o'clock / -90 deg)
@@ -378,19 +404,107 @@ class SpinWinViewModel(
             currentRotation: Float,
             targetSliceIndex: Int,
             randomJitterFraction: Float = Random.nextFloat() * 2f - 1f, // -1f..1f
+            sliceCount: Int = SLICE_COUNT,
         ): Float {
-            val targetMod = ((360f - (targetSliceIndex + 0.5f) * SLICE_SWEEP) % 360f + 360f) % 360f
+            val safeCount = sliceCount.coerceAtLeast(1)
+            val sweep = 360f / safeCount
+            val safeIdx = targetSliceIndex.coerceIn(0, safeCount - 1)
+            val targetMod = ((360f - (safeIdx + 0.5f) * sweep) % 360f + 360f) % 360f
             val currentMod = ((currentRotation % 360f) + 360f) % 360f
             var delta = targetMod - currentMod
             if (delta <= 0f) delta += 360f
-            val safeJitter = randomJitterFraction.coerceIn(-1f, 1f) * (SLICE_SWEEP * 0.25f)
+            val safeJitter = randomJitterFraction.coerceIn(-1f, 1f) * (sweep * 0.25f)
             return currentRotation + (FULL_ROTATIONS * 360f) + delta + safeJitter
         }
 
-        fun getSliceIndexUnderPointer(rotationDegrees: Float): Int {
+        fun getSliceIndexUnderPointer(rotationDegrees: Float, sliceCount: Int = SLICE_COUNT): Int {
+            val safeCount = sliceCount.coerceAtLeast(1)
+            val sweep = 360f / safeCount
             val pointerAngle = ((-rotationDegrees) % 360f + 360f) % 360f
-            return (pointerAngle / SLICE_SWEEP).toInt().coerceIn(0, SLICE_COUNT - 1)
+            return (pointerAngle / sweep).toInt().coerceIn(0, safeCount - 1)
         }
+
+        private val secureRandom = SecureRandom()
+
+        /**
+         * Picks the next Spin Wheel slice index using SecureRandom according to Admin Game Setting:
+         * - MANUAL mode (default): lands on saved randomMin / randomMax (or nearest slice inside range).
+         * - AUTO mode: 80% loss (0x or lowest multiplier) / 20% win (within randomMin..randomMax),
+         *   further bounded by a 20% cumulative user payout cap (80% Admin profit) so sustained play
+         *   naturally trends user balance down toward ₹0.
+         */
+        fun pickSpinSliceIndex(
+            multipliers: List<Int>,
+            setting: FsSpinGameSetting,
+            betAmount: Long = 100L,
+            cumulativeBets: Long = 0L,
+            cumulativeWins: Long = 0L,
+            rollPercent: Int = secureRandom.nextInt(100), // 0..99
+            picker: (Int) -> Int = { bound -> secureRandom.nextInt(bound.coerceAtLeast(1)) },
+        ): Int {
+            if (multipliers.isEmpty()) return 0
+            val safeMin = setting.randomMin.coerceIn(0, 9999)
+            val safeMax = setting.randomMax.coerceIn(safeMin, 9999)
+
+            if (!setting.isAuto) {
+                val exactTargets = multipliers.indices.filter {
+                    multipliers[it] == safeMin || multipliers[it] == safeMax
+                }
+                if (exactTargets.isNotEmpty()) {
+                    return exactTargets[picker(exactTargets.size)]
+                }
+                val inRange = multipliers.indices.filter { multipliers[it] in safeMin..safeMax }
+                if (inRange.isNotEmpty()) {
+                    return inRange[picker(inRange.size)]
+                }
+                val closestValue = multipliers.minByOrNull { value ->
+                    minOf(kotlin.math.abs(value - safeMin), kotlin.math.abs(value - safeMax))
+                }
+                val closestIndices = multipliers.indices.filter { multipliers[it] == closestValue }
+                return closestIndices[picker(closestIndices.size)]
+            }
+
+            // AUTO mode: 80% house loss, 20% player win inside randomMin..randomMax + 80/20 payout cap
+            val lossIndices = multipliers.indices.filter { multipliers[it] <= 0 }.ifEmpty {
+                val minMult = multipliers.minOrNull() ?: 0
+                multipliers.indices.filter { multipliers[it] == minMult }
+            }
+            if (rollPercent >= 20) {
+                return lossIndices[picker(lossIndices.size)]
+            }
+
+            val totalBetsAfter = (cumulativeBets + betAmount.coerceAtLeast(1L)).coerceAtLeast(1L)
+            val maxAllowedCumulativePayout = (totalBetsAfter * 0.20).toLong()
+            val availableBudget = (maxAllowedCumulativePayout - cumulativeWins).coerceAtLeast(0L)
+
+            val candidateWins = multipliers.indices.filter { idx ->
+                val mult = multipliers[idx]
+                mult > 0 && mult in safeMin..safeMax && betAmount.coerceAtLeast(1L) * mult <= availableBudget
+            }
+            if (candidateWins.isNotEmpty()) {
+                return candidateWins[picker(candidateWins.size)]
+            }
+
+            val fallbackAffordableWins = multipliers.indices.filter { idx ->
+                val mult = multipliers[idx]
+                mult > 0 && betAmount.coerceAtLeast(1L) * mult <= availableBudget
+            }
+            if (fallbackAffordableWins.isNotEmpty()) {
+                val lowestMult = fallbackAffordableWins.minOf { multipliers[it] }
+                val lowestIndices = fallbackAffordableWins.filter { multipliers[it] == lowestMult }
+                return lowestIndices[picker(lowestIndices.size)]
+            }
+
+            return lossIndices[picker(lossIndices.size)]
+        }
+    }
+
+    fun applyRemoteSpinWheelItems(items: List<FsSpinWheelItem>) {
+        localState.update { it.copy(wheelItems = items) }
+    }
+
+    fun applyRemoteSpinGameSetting(setting: FsSpinGameSetting) {
+        localState.update { it.copy(spinGameSetting = setting) }
     }
 
     private data class LocalUiState(
@@ -402,6 +516,8 @@ class SpinWinViewModel(
         val showHistorySheet: Boolean = false,
         val showResetDialog: Boolean = false,
         val confettiTriggerId: Long = 0L,
+        val wheelItems: List<FsSpinWheelItem> = emptyList(),
+        val spinGameSetting: FsSpinGameSetting = FsSpinGameSetting(),
     )
 }
 

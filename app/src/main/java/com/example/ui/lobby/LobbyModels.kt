@@ -24,6 +24,16 @@ sealed interface AppDestination {
     data object Profile : AppDestination
     data object VipInfo : AppDestination
     data object AddCoins : AppDestination
+    data class PaymentQr(val amount: Long) : AppDestination
+    data object Transactions : AppDestination
+    data object FreeCash : AppDestination
+    data object Notice : AppDestination
+    data object InviteRewardChest : AppDestination
+    data object PromoCode : AppDestination
+    data object MonthlyCards : AppDestination
+    data object Leaderboard : AppDestination
+    data object CustomerSupport : AppDestination
+    data object RewardsToday : AppDestination
     data object Notifications : AppDestination
     data object Settings : AppDestination
     data class Category(val category: LobbyCategory) : AppDestination
@@ -50,6 +60,7 @@ data class LobbyGame(
     val downloadProgress: Float = 0f,
     val isDownloading: Boolean = false,
     val launchesLuckyWheel: Boolean = false,
+    val rawCategory: String = "",
 )
 
 data class LobbyNotification(
@@ -67,6 +78,16 @@ data class LobbyEvent(
     val rewardLabel: String,
     val isJoined: Boolean = false,
     val targetDestination: AppDestination,
+)
+
+data class LobbyGiftItem(
+    val id: String,
+    val title: String,
+    val badgeTop: String,
+    val badgeQty: String,
+    val timestamp: String,
+    val rewardCoins: Long,
+    val isClaimed: Boolean = false,
 )
 
 data class LobbyUiState(
@@ -89,8 +110,11 @@ data class LobbyUiState(
     val gamesLoading: Boolean = true,
     val gamesError: String = "",
     val notifications: List<LobbyNotification> = defaultNotifications(),
+    val giftItems: List<LobbyGiftItem> = defaultGiftItems(),
     val events: List<LobbyEvent> = defaultEvents(),
     val soundEffectsEnabled: Boolean = true,
+    val musicEnabled: Boolean = true,
+    val selectedLanguage: String = "English",
 ) {
     val unreadNotificationCount: Int
         get() = notifications.count { it.isUnread }
@@ -159,5 +183,17 @@ private fun defaultEvents(): List<LobbyEvent> = listOf(
         subtitle = "Claim daily virtual bonus coins",
         rewardLabel = "Daily Gift",
         targetDestination = AppDestination.VipInfo,
+    ),
+)
+
+private fun defaultGiftItems(): List<LobbyGiftItem> = listOf(
+    LobbyGiftItem(
+        id = "gift_daily_1",
+        title = "DAILY CASH GIFT — BONUS!",
+        badgeTop = "+10%",
+        badgeQty = "x1",
+        timestamp = "28/12 13:42:09",
+        rewardCoins = 100L,
+        isClaimed = false,
     ),
 )

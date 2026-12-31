@@ -72,6 +72,9 @@ fun LobbyHomeScreen(
     sliders: List<FsLobbySlider> = emptyList(),
     onSliderClick: (FsLobbySlider) -> Unit = {},
     marqueeText: String = "Welcome to Spin 567  •  Live updates from Admin",
+    onSideMenuItemClick: (HomeSideMenuItem) -> Unit = {},
+    onSideMenuOpenSound: () -> Unit = {},
+    onSideMenuCloseSound: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scrollState = rememberScrollState()
@@ -260,5 +263,16 @@ fun LobbyHomeScreen(
                 }
             }
         }
+
+        // Right-edge collapsible side menu box backed by uploaded glossy panel image
+        HomeSideMenuOverlay(
+            onItemClick = onSideMenuItemClick,
+            onOpenSound = onSideMenuOpenSound,
+            onCloseSound = onSideMenuCloseSound,
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.navigationBars),
+        )
     }
 }
